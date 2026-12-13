@@ -1,0 +1,107 @@
+# LFS 0.8D memory notes
+
+LFS.exe: 32-bit, ASLR (loads at a different base each run; seen at 0x7ab20000).
+Sections: .text RVA 0x1000, .rdata 0x204000, .data 0x23f000 (17 MiB incl. BSS).
+Input: DirectInput8 only.
+
+## Car definition block (demo cars only: XFG, XRG, FBM)
+
+Lives in LFS.exe .data, filled the first time a car is loaded, kept for the session.
+Find it by the name `"XFG\0"` followed by a plausible mass float. Offsets from the name:
+
+| off | type | XFG | XRG | FBM | meaning |
+|---|---|---|---|---|---|
+| -0x04 | u8 | 2 | 1 | 1 | drive? (2 = FWD, 1 = RWD) |
+| +0x00 | char[4] | XFG | XRG | FBM | name |
+| +0x04 | f32 | 942.3 | 1151 | 465 | mass label (display only) |
+| +0x08 | f32 | 85.6 | 104.5 | 104.7 | power kW label (display only) |
+| +0x0C | f32 | 129.7 | 186.8 | 125.3 | torque Nm label (display only) |
+| +0x14 | f32 | 45 | 65 | 42 | fuel tank L |
+| +0x18 | i32 | 12 | 12 | 12 | ? |
+| +0x1C | i32 | 16 | 16 | 16 | valves? |
+| +0x20 | f32 | 1298 | 1800 | 1171 | displacement cc — **used** (Info + physics change on reload) |
+| +0x24 | u8,u8 | 4,0 | 4,0 | 4,0 | cylinders, layout (0 inline, 1 flat?) |
+| +0x28 | f32 | 1 | 1 | 1 | ? (FZ50: 0.9) |
+| +0x2C | f32 | 0.4 | 0.4 | 0.6 | torque curve shape? |
+| +0x30 | f32 | .119 | .122 | .130 | inertia? |
+| +0x34 | f32 | 1.6 | 1.6 | 2.11 | torque curve shape? |
+| +0x3C | f32 | 837.8 | 733 | 963 | rev limit rad/s — **used** (verified on track) |
+| +0x40 | f32 | .96 | .9 | 1.2 | ? |
+| +0x44 | f32 | 1.4e-10 | | 1.2e-10 | friction? |
+| +0x48 | f32 | 1.2e-6 | | 8e-7 | friction? |
+| +0x4C | f32 | 104.7 | 104.7 | 209.4 | idle rad/s |
+| +0x50 | i32 | 2 | 2 | 1 | number of setup presets that follow |
+
+Edits here take effect when the car is reloaded (pick another car and back).
+Label fields (+0x04..+0x0C) change nothing. Mass is a sum of parts computed elsewhere.
+
+## Engine object (all cars; heap, rebuilt whenever the car is (re)loaded)
+
+Signature: f32 0.0002 (bytes `17b75139`) at E, idle rad/s at E-4. Offsets from E:
+
+| off | XFG 2.6L edit | FZ50 | meaning |
+|---|---|---|---|
+| -0x04 | 104.71 | 104.71 | idle rad/s |
+| +0x00 | 0.0002 | 0.0002 | constant (signature) |
+| +0x04 | 2596.8 | 3600 | displacement cc |
+| +0x08 | 4,0 | 6,1 | cylinders u8, layout u8 |
+| +0x0C | 1 | 0.9 | |
+| +0x10 | 1 | 1 | |
+| +0x14 | 0.4 | 0.6 | |
+| +0x18 | 0.119 | 0.150 | inertia? |
+| +0x1C | 1.6 | 3.04 | |
+| +0x24 | 994.84 | 837.76 | rev limit rad/s — **live edit works** (FZ50 hit 9500) |
+| +0x28 | 0.96 | 1.52 | |
+| +0x2C/+0x30 | 1.4e-10, 1.2e-6 | same | friction? |
+| +0x5C.. | | | computed: peak power W, rpm (rad/s), peak torque... |
+
+Live displacement edit: effect unconfirmed (driver felt maybe more power). Verify with OutSim MaxTorqueAtVel.
+
+## Ptrace
+
+yama ptrace_scope=1: the daemon must be an ancestor of LFS.exe, so it launches LFS (blacksail run Lfs LFS) and is a child subreaper.
+
+## Session 2026-12-14 findings (engine object offsets from E = signature address)
+
+Live engine size change (verified on XFG: live 1.3->2.6 matched LFS's own 2.6 L build exactly,
+249.6 Nm, 126.6 kW @ ~5380 rpm). For displacement factor k:
+
+| off | XFG 1.3 | XFG 2.6 | rule |
+|---|---|---|---|
+| E-0x0C | 5.972e-5 | 2.3888e-4 | x k^2 |
+| E-0x08 | 0.07359 | 0.23363 | x k^(5/3) |
+| E+0x04 | 1298.4 | 2596.8 | displacement (cosmetic live) |
+| E+0x34 | 518.62 | 998.44 | = 4 x peak torque (FZ50 1568.2 = 4 x 392.05 too) |
+| E+0x44 | 154.11 | 308.21 | torque scale = f14_static(0.11869) x disp -> x k |
+| E+0x4C | 650.1 | 515.99 | x k^(-1/3) |
+| E+0x50 | 595.93 | 472.99 | x k^(-1/3) |
+| E+0x5C | 85603 | 126595 | peak power W (summary) |
+| E+0x60 | 736.3 | 562.9 | peak power rad/s (summary) |
+| E+0x64 | 129.66 | 249.61 | peak torque Nm (summary) |
+| E+0x68 | 569.4 | 435.2 | peak torque rad/s (summary) |
+| E+0x6C | 206.05 | 654.18 | x k^(5/3) |
+
+Fields that drift while driving (live state, don't edit): E+0x38, E+0x40.
+Live torque sensitivity probes: x2 on E+0x44 -> ~2.45x torque at 7000 rpm; x2 on E+0x4C -> torque collapses.
+
+Mass (static, in same car object): E+0x27C engine mass (64.92 -> 129.84, x k), E+0x280 (19.48 -> 38.95, x k),
+E+0x298 (38.95 -> 77.90, x k), E+0x29C TOTAL mass (942.3 -> 1065.6). E+0x2C8/E+0x2CC x1.059 (inertia-ish, mass-derived).
+Live total-mass edit: NOT YET VERIFIED (set XFG to 1600 kg at end of session, no pull done).
+
+Clutch: LFS does NOT rescale it with displacement. XFG clutch holds 250 Nm, slips at 288 Nm.
+FZ50 slipped at ~945 Nm. Clutch capacity field not found yet (no static field changed with the rebuild).
+
+Rev limit E+0x24: live edit works (FZ50 hit 9500 rpm).
+
+OutSim: enabled in cfg.txt (Mode 1, port 30001, Opts 1ff; backup cfg.txt.bak-before-outsim).
+`curve SECS` gives the torque curve from MaxTorqueAtVel. FZ50 stock: 392 Nm @ 5000, 360 hp @ ~7500.
+
+Non-demo cars: the physics source definition is not in memory as plain floats (decoded, used, freed).
+Buffer with disp/cyl/layout/rev + thousands of numbers (2 copies) is probably the engine SOUND model:
+editing its cylinder/layout bytes might change the sound (untested).
+
+## Next
+1. Verify live mass edit (pull with 1600 kg, compare accel vs torque at same rpm).
+2. Find clutch capacity.
+3. Build the tweak UI (local web page served by the daemon): pick engine, set size/rev/idle/mass, save per-car profiles, auto re-apply when a car is rebuilt.
+4. Test cylinder/layout edits on the sound buffer.
