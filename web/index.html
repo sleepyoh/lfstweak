@@ -68,7 +68,7 @@ main { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); ga
 .carhead .big { font-size: 22px; font-weight: 700; }
 .carhead .sub { color: var(--text-secondary); }
 .params { padding: 6px 18px 12px; }
-.param { display: grid; grid-template-columns: 120px 1fr 120px 64px; gap: 14px; align-items: center; padding: 10px 0;
+.param { display: grid; grid-template-columns: 170px 1fr 120px 64px; gap: 14px; align-items: center; padding: 10px 0;
          border-bottom: 1px solid var(--line); }
 .param:last-child { border-bottom: 0; }
 .param label { font-weight: 600; }
@@ -284,7 +284,7 @@ function buildDetail(code, model) {
     <div class="params">${Object.keys(model.schema).map(key => {
       const s = model.schema[key];
       return `<div class="param" data-key="${key}">
-        <label>${esc(s.label)}<span class="stockval">stock ${fmt(s.stock, s.digits || 0)} ${esc(s.unit)}</span></label>
+        <label>${esc(s.label)}<span class="stockval">${s.hint ? esc(s.hint) + " · " : ""}stock ${fmt(s.stock, s.digits || 0)} ${esc(s.unit)}</span></label>
         <input type="range" min="${s.min}" max="${s.max}" step="${s.step}">
         <div class="num"><input type="number" min="${s.min.toFixed(s.digits || 0)}" max="${s.max.toFixed(s.digits || 0)}" step="${s.step}"><span>${esc(s.unit)}</span></div>
         <button class="link" title="Back to stock">reset</button></div>`;

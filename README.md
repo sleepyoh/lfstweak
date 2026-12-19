@@ -26,7 +26,7 @@ before/after comparisons.
 | Rev limit | where the limiter cuts in | on track |
 | Idle | idle speed | live, parked car |
 | Power | whole torque curve x % (rpm character kept) | curve x exactly % |
-| Rev range | moves the power band up or down the rev range, like a cam change | torque peak rpm x r^0.57 measured |
+| Cam (power band) | moves peak power to higher or lower rpm, like a cam change | torque peak rpm x r^0.57 measured |
 | Turbo boost | boost pressure, turbo cars only | live boost and engine torque |
 | Weight | car mass the physics uses (driver excluded, as LFS shows it) | tyre loads in telemetry |
 

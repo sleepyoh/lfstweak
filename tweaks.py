@@ -74,7 +74,7 @@ PARAMS = {
              "stock": lambda st: st[IDLE] * RADS_TO_RPM, "min": lambda s: 400, "max": lambda s: 3000},
     "power": {"label": "Power", "unit": "%", "step": 1,
               "stock": lambda st: 100.0, "min": lambda s: 25, "max": lambda s: 400},
-    "revrange": {"label": "Rev range", "unit": "%", "step": 1,
+    "revrange": {"label": "Cam (power band)", "hint": "moves peak power to higher or lower rpm", "unit": "%", "step": 1,
                  "stock": lambda st: 100.0, "min": lambda s: 60, "max": lambda s: 180},
     "boost": {"label": "Turbo boost", "unit": "bar", "step": 0.05, "digits": 2,
               "stock": lambda st: st[BOOST], "min": lambda s: 0.0, "max": lambda s: 3.0,
@@ -99,7 +99,7 @@ def schema(st):
         # range ends on whole steps, so sliders land on round values (they step from min)
         lo = math.ceil(p["min"](s) / step - 1e-9) * step
         hi = math.floor(p["max"](s) / step + 1e-9) * step
-        out[k] = {"label": p["label"], "unit": p["unit"], "step": step, "stock": s,
+        out[k] = {"label": p["label"], "hint": p.get("hint", ""), "unit": p["unit"], "step": step, "stock": s,
                   "min": round(lo, 6), "max": round(hi, 6), "digits": p.get("digits", 0)}
     return out
 
