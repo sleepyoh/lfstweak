@@ -118,12 +118,16 @@ PARAMS = {
                  "stock": lambda st: 100.0, "min": lambda s: 60, "max": lambda s: 180},
     "clutch": {"label": "Clutch strength", "hint": "torque the clutch holds before slipping; raise it for big power", "unit": "%", "step": 5,
                "stock": lambda st: 100.0, "min": lambda s: 50, "max": lambda s: 1000},
+    "noclutchheat": {"label": "Clutch never overheats", "kind": "toggle",
+                     "hint": "a hot clutch slips; this keeps it cool", "stock": lambda st: 0.0},
     "tyrehold": {"label": "Hold tyre temperature", "kind": "toggle",
                  "hint": "keep all four tyres at the temperature below", "stock": lambda st: 0.0},
     "tyretemp": {"label": "Tyre temperature", "unit": "°C", "step": 1, "needs": "tyrehold",
                  "stock": lambda st: 80.0, "min": lambda s: 10, "max": lambda s: 200},
     "nowear": {"label": "No tyre wear", "kind": "toggle", "hint": "tread never wears down", "stock": lambda st: 0.0},
-    "steer": {"label": "Steering lock", "hint": "max steering angle, beyond the garage limit", "unit": "°", "step": 1,
+    "steeron": {"label": "Steering lock", "kind": "toggle", "hint": "off: the car's own (garage) lock",
+                "stock": lambda st: 0.0},
+    "steer": {"label": "Steering lock angle", "needs": "steeron", "hint": "max steering angle, beyond the garage limit", "unit": "°", "step": 1,
               "stock": lambda st: float(st.get("steer", 30)), "min": lambda s: 5, "max": lambda s: 90,
               "unknown": lambda st: "steer" not in st},
     "turbo": {"label": "Turbo", "kind": "toggle", "hint": "fit or remove a turbo",
@@ -131,8 +135,6 @@ PARAMS = {
     "boost": {"label": "Turbo boost", "unit": "bar", "step": 0.05, "digits": 2, "needs": "turbo",
               "stock": lambda st: st[BOOST] if is_turbo(st) else DEFAULT_BOOST,
               "min": lambda s: 0.0, "max": lambda s: 3.0},
-    "noclutchheat": {"label": "Clutch never overheats", "kind": "toggle",
-                     "hint": "a hot clutch slips; this keeps it cool", "stock": lambda st: 0.0},
     "cyl": {"label": "Cylinders", "hint": "engine sound", "unit": "", "step": 1,
             "stock": lambda st: float(st.get("cyl", 4)), "min": lambda s: 1, "max": lambda s: 16},
     "layout": {"label": "Engine layout", "kind": "choice", "hint": "engine sound",
@@ -240,7 +242,7 @@ def compute(st, tweaks):
                     w[off] = st[off]
         if "flags" in st:
             w[ENGINE_FLAGS] = ("i32", (st["flags"] | 1) if on else (st["flags"] & ~1))
-    if "steer" in tweaks and "steer" in st:  # only while set: the garage also changes it
+    if tweaks.get("steeron") and "steer" in tweaks and "steer" in st:  # only while on: the garage also sets it
         w[STEER_LOCK] = ("u8", int(tweaks["steer"]))
     if "cyl" in st:
         w[CYL] = ("u8", int(tweaks.get("cyl", st["cyl"])))
