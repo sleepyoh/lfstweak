@@ -87,6 +87,10 @@ button.link:hover { color: var(--text-primary); }
 button:disabled { opacity: .4; cursor: default; }
 .changed { color: var(--text-primary); }
 .param.disabled { opacity: .45; }
+.seg { display: inline-flex; justify-self: start; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: var(--surface-2); padding: 6px 16px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
 .switch { position: relative; display: inline-block; width: 44px; height: 24px; }
 .switch input { opacity: 0; width: 0; height: 0; }
 .onoff { position: absolute; inset: 0; background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px;
@@ -247,6 +251,12 @@ function renderDetail() {
     const sch = model.schema[key], row = $(`.param[data-key="${key}"]`, el);
     if (!row) continue;
     const val = prof.params[key] ?? sch.stock;
+    if (sch.kind === "choice") {
+      for (const b of row.querySelectorAll(".seg button")) b.classList.toggle("on", +b.dataset.v === +val);
+      $("button.link", row).disabled = prof.params[key] == null;
+      $("label", row).classList.toggle("changed", prof.params[key] != null);
+      continue;
+    }
     if (sch.kind === "toggle") {
       $("input[type=checkbox]", row).checked = !!val;
       $("button.link", row).disabled = prof.params[key] == null;
@@ -303,6 +313,11 @@ function buildDetail(code, model) {
     <div class="warn" id="badnote" style="display:none">This car's memory doesn't match the known layout, so lfstweak won't touch it.</div>
     <div class="params">${Object.keys(model.schema).map(key => {
       const s = model.schema[key];
+      if (s.kind === "choice") return `<div class="param choice-row" data-key="${key}">
+        <label>${esc(s.label)}<span class="stockval">${s.hint ? esc(s.hint) + " · " : ""}stock ${esc(s.options[String(s.stock)])}</span></label>
+        <div class="seg">${Object.entries(s.options).map(([v, n]) => `<button data-v="${v}">${esc(n)}</button>`).join("")}</div>
+        <div></div>
+        <button class="link" title="Back to stock">reset</button></div>`;
       if (s.kind === "toggle") return `<div class="param toggle-row" data-key="${key}">
         <label>${esc(s.label)}<span class="stockval">${s.hint ? esc(s.hint) + " · " : ""}stock ${s.stock ? "on" : "off"}</span></label>
         <label class="switch"><input type="checkbox"><span class="onoff"></span></label>
@@ -339,7 +354,12 @@ function buildDetail(code, model) {
     box.onchange = () => api("profile", {car: code, params: {[key]: box.checked ? 1 : 0}});
     $("button.link", row).onclick = () => api("reset", {car: code, param: key});
   }
-  for (const row of el.querySelectorAll(".param:not(.toggle-row)")) {
+  for (const row of el.querySelectorAll(".param.choice-row")) {
+    const key = row.dataset.key;
+    for (const b of row.querySelectorAll(".seg button")) b.onclick = () => api("profile", {car: code, params: {[key]: +b.dataset.v}});
+    $("button.link", row).onclick = () => api("reset", {car: code, param: key});
+  }
+  for (const row of el.querySelectorAll(".param:not(.toggle-row):not(.choice-row)")) {
     const key = row.dataset.key, range = $("input[type=range]", row), num = $(".num input", row);
     const send = debounce(v => api("profile", {car: code, params: {[key]: v}}).finally(() => { editing[key] = false; }), 250);
     const digits = model.schema[key].digits || 0;

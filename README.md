@@ -30,6 +30,7 @@ before/after comparisons.
 | Turbo | fit a turbo to any car, or remove a stock one | live boost and engine torque (XRT 318 -> 149 Nm off) |
 | Turbo boost | boost pressure, whenever the car has a turbo | live boost and engine torque |
 | Clutch never overheats | keeps the clutch cool (a hot clutch slips: the F9 "CT" bar) | clutch temperature held at 0 |
+| Cylinders / Engine layout | 1-16 cylinders, inline / flat / V: changes the engine sound | listened: 1-cyl, V6 and flat-4 all audibly different |
 | Weight | car mass the physics uses (driver excluded, as LFS shows it) | tyre loads in telemetry |
 
 The torque/power chart is measured from LFS telemetry while you drive (or while the camera is in

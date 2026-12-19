@@ -207,10 +207,26 @@ def apply_all(core, reg, m, st):
         if same and all(T.holds_value(m, e, off, v) for off, v in values.items()):
             continue
         T.write(m, e, values)
+        write_sound(m, rec, values)
         if rec["tweaks"] != want:
             reg["changed"][rec["code"]] = time.time()
             cmds.log_app(f"{rec['code']} PLID {rec['plid']} ({'AI' if pl['ai'] else 'you'}): {want or 'stock'}")
         rec.update(applied=values if want else None, tweaks=want, info=info)
+
+
+def write_sound(m, rec, values):
+    """Cylinders/layout also go to the engine sound model's copies (found once per car object)."""
+    if T.CYL not in values:
+        return
+    cyl, lay = values[T.CYL][1], values[T.LAYOUT][1]
+    if "sound" not in rec:
+        if cyl == rec["stock"].get("cyl") and lay == rec["stock"].get("layout"):
+            return  # nothing to change, don't search
+        rec["sound"] = T.find_sound_copies(m, rec["e"], rec["stock"], cmds.find_bytes)
+        cmds.log_app(f"{rec.get('code')} sound copies: {[hex(a) for a in rec['sound']]}")
+    for a in rec["sound"]:
+        if T.sound_ok(m, a, rec["stock"]):
+            m.write(a, bytes([cyl, lay]))
 
 
 def profiles_cached(reg):

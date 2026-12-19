@@ -92,6 +92,10 @@ PARAMS = {
               "available": lambda st: is_turbo(st) or "flags" in st},
     "noclutchheat": {"label": "Clutch never overheats", "kind": "toggle",
                      "hint": "a hot clutch slips; this keeps it cool", "stock": lambda st: 0.0},
+    "cyl": {"label": "Cylinders", "hint": "engine sound", "unit": "", "step": 1,
+            "stock": lambda st: float(st.get("cyl", 4)), "min": lambda s: 1, "max": lambda s: 16},
+    "layout": {"label": "Engine layout", "kind": "choice", "hint": "engine sound",
+               "options": {0: "Inline", 1: "Flat", 2: "V"}, "stock": lambda st: float(st.get("layout", 0))},
     "mass": {"label": "Weight", "unit": "kg", "step": 5,
              "stock": lambda st: st[MASS_DISPLAY], "min": lambda s: s * 0.3, "max": lambda s: s * 3},
 }
@@ -115,6 +119,11 @@ def schema(st):
         if "available" in p and not p["available"](st):
             continue
         s = p["stock"](st)
+        if p.get("kind") == "choice":
+            out[k] = {"label": p["label"], "hint": p.get("hint", ""), "kind": "choice", "stock": s,
+                      "options": {str(int(v)): n for v, n in p["options"].items()},
+                      "min": min(p["options"]), "max": max(p["options"]), "step": 1, "unit": "", "digits": 0}
+            continue
         if p.get("kind") == "toggle":
             out[k] = {"label": p["label"], "hint": p.get("hint", ""), "kind": "toggle", "stock": s,
                       "min": 0.0, "max": 1.0, "step": 1, "unit": "", "digits": 0}
@@ -176,6 +185,9 @@ def compute(st, tweaks):
                     w[off] = st[off]
         if "flags" in st:
             w[ENGINE_FLAGS] = ("i32", (st["flags"] | 1) if on else (st["flags"] & ~1))
+    if "cyl" in st:
+        w[CYL] = ("u8", int(tweaks.get("cyl", st["cyl"])))
+        w[LAYOUT] = ("u8", int(tweaks.get("layout", st["layout"])))
     w[REV] = tweaks.get("rev", st[REV] * RADS_TO_RPM) / RADS_TO_RPM
     w[IDLE] = tweaks.get("idle", st[IDLE] * RADS_TO_RPM) / RADS_TO_RPM
     info = {"peak_torque": w[0x64], "peak_power_kw": w[0x5C] / 1000, "mass": mass,
@@ -184,8 +196,10 @@ def compute(st, tweaks):
 
 
 def pack(v):
-    """Values are f32, or ("i32", n) for integer fields."""
-    return struct.pack("<i", v[1]) if isinstance(v, tuple) else struct.pack("<f", v)
+    """Values are f32, or ("i32", n) / ("u8", n) for integer fields."""
+    if isinstance(v, tuple):
+        return struct.pack("<i", v[1]) if v[0] == "i32" else bytes([v[1]])
+    return struct.pack("<f", v)
 
 
 def write(m, e, values):
@@ -195,6 +209,8 @@ def write(m, e, values):
 
 def holds_value(m, e, off, v, tol=1e-4):
     if isinstance(v, tuple):
+        if v[0] == "u8":
+            return m.read(e + off, 1)[0] == v[1]
         return struct.unpack("<i", m.read(e + off, 4))[0] == v[1]
     return abs(rf32(m, e + off) - v) <= tol * max(1.0, abs(v))
 
@@ -250,6 +266,8 @@ def clean(tweaks, st):
         v = min(max(float(v), sch[key]["min"]), sch[key]["max"])
         if sch[key].get("kind") == "toggle":
             v = 1.0 if v >= 0.5 else 0.0
+        elif sch[key].get("kind") == "choice" or key == "cyl":
+            v = float(round(v))
         if abs(v - sch[key]["stock"]) > 1e-6 * max(1.0, abs(v)):
             out[key] = v
     return out
@@ -257,3 +275,25 @@ def clean(tweaks, st):
 
 def stamp():
     return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+# ---------------------------------------------------------------- engine sound model
+def find_sound_copies(m, e, st, find_bytes):
+    """The engine sound model keeps its own copies of displacement + cylinders/layout (two per car,
+    on the heap). Find them by pattern: f32 displacement, then cyl u8, layout u8, 0, 0, then the
+    engine's +0x0C value. Excludes the engine object itself and LFS.exe's data (demo car blocks)."""
+    disp = struct.pack("<f", st[DISP])
+    nxt = m.read(e + 0x0C, 4)
+    out = []
+    for a in find_bytes(m, disp, writable=True):
+        if a == e + DISP or a >= 0x70000000:
+            continue
+        b = m.read(a + 4, 8)
+        if b and 1 <= b[0] <= 16 and b[1] <= 2 and b[2:4] == b"\0\0" and b[4:8] == nxt:
+            out.append(a + 4)
+    return out
+
+
+def sound_ok(m, addr, st):
+    """Still the sound copy we found (displacement in front of it unchanged)?"""
+    return m.read(addr - 4, 4) == struct.pack("<f", st[DISP])

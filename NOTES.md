@@ -186,3 +186,7 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
 - Tyre temperatures (not solved): F9 shows inner/middle/outer per tyre. Not found as f32 C, f32 K
   or f64 C among changing values; a block of temperature-like arrays around 0x18BE6000 (stride 0x60)
   is a copy/history (writing 90 there changed nothing).
+- **Cylinders/layout**: E+0x08 cyl u8, E+0x09 layout u8 (0 inline, 1 flat, 2 V: BF1/FO8 V8,
+  FZ5/FZR flat-6, FXO/FXR flat-4). The engine sound model keeps two heap copies of
+  [f32 displacement, cyl, layout, 0, 0, f32 = E+0x0C]; writing cyl/layout there (and in the engine
+  object) changes the sound live: user heard 1-cyl, V6 and flat-4 as clearly different.
