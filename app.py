@@ -20,7 +20,8 @@ import tweaks as T
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 CURVES = os.path.join(HERE, "curves.json")
-KNOWN = os.path.join(HERE, "known_cars.json")  # stock values per model, so profiles are editable off track
+KNOWN = os.path.join(HERE, "known_cars.json")
+SETTINGS = os.path.join(HERE, "settings.json")  # {"enabled": bool}: master switch for all tweaks  # stock values per model, so profiles are editable off track
 SCAN_EVERY = 10.0      # s, background engine scan
 SCAN_AFTER_EVENT = 1.5  # s after a car joins/resets/race starts
 MCI_EVERY = 1.0
@@ -35,6 +36,7 @@ HELP = """app commands:
   profiles                      saved profiles
   size N CC                     one-off engine size on car N of 'cars' (tests; not saved)
   manual N clear                drop a one-off tweak, car N follows its profile again
+  tweaks on|off                 master switch: off puts every car back to stock (profiles kept)
 web UI: http://127.0.0.1:8099/
 
 """ + cmds.HELP.replace("commands:\n", "", 1)
@@ -45,7 +47,8 @@ def reg_of(core):
     reg = core.state.setdefault("reg", {})
     defaults = {"cars": dict, "last_scan": float, "scan_due": lambda: None, "last_mci": float,
                 "insim_retry": float, "seq_seen": int, "outsim_seen": float, "changed": dict,
-                "curves": load_curves, "curves_saved": time.time, "known": lambda: load_json(KNOWN)}
+                "curves": load_curves, "curves_saved": time.time, "known": lambda: load_json(KNOWN),
+                "settings": lambda: {"enabled": True, **load_json(SETTINGS)}}
     for k, make in defaults.items():
         if k not in reg:
             reg[k] = make()
@@ -155,9 +158,11 @@ def map_cars(reg, m, mci_cars):
             rec["plid"] = best[1]
 
 
-def wanted(rec, player, profiles):
+def wanted(rec, player, profiles, enabled=True):
     if "manual" in rec:
         return rec["manual"]
+    if not enabled:
+        return {}
     prof = profiles.get(player["car"], {})
     if player["ai"] and not prof.get("ai"):
         return {}
@@ -183,7 +188,7 @@ def apply_all(core, reg, m, st):
             if not rec["bad"] and len(reg["known"].get(pl["car"], {})) != len(rec["stock"]):
                 reg["known"][pl["car"]] = {str(k): v for k, v in rec["stock"].items()}
                 save_json(KNOWN, reg["known"])
-        want = T.clean(wanted(rec, pl, profiles), rec["stock"])
+        want = T.clean(wanted(rec, pl, profiles, reg["settings"]["enabled"]), rec["stock"])
         if not want and rec["applied"] is None:
             continue
         values, info = T.compute(rec["stock"], want)
@@ -352,7 +357,16 @@ def cmd_manual(core, args):
     return "ok"
 
 
-APP_CMDS = {"cars": cmd_cars, "set": cmd_set, "reset": cmd_reset, "profiles": cmd_profiles,
+def cmd_tweaks(core, args):
+    reg = reg_of(core)
+    if args:
+        reg["settings"]["enabled"] = args[0] in ("on", "1", "yes", "true")
+        save_json(SETTINGS, reg["settings"])
+        tick(core)
+    return "tweaks " + ("on" if reg["settings"]["enabled"] else "off (all cars stock)")
+
+
+APP_CMDS = {"tweaks": cmd_tweaks, "cars": cmd_cars, "set": cmd_set, "reset": cmd_reset, "profiles": cmd_profiles,
             "size": cmd_size, "manual": cmd_manual}
 
 
@@ -401,6 +415,7 @@ def state_json(core):
         "players": [{"plid": p["plid"], "name": insim_text(p["name"]), "car": p["car"], "ai": p["ai"]}
                     for p in st.get("players", {}).values()],
         "cars": cars, "profiles": profiles, "params": list(T.PARAMS), "tel": tel,
+        "enabled": reg["settings"]["enabled"],
         "models": {code: {"schema": T.schema(st), "stock_info": T.compute(st, {})[1],
                           "info": T.compute(st, T.clean(profiles.get(code, {}).get("params", {}), st))[1]}
                    for code in sorted(set(reg["known"]) | set(profiles)) if (st := find_stock(reg, code))},
@@ -462,6 +477,12 @@ def api(core, method, name, q, data):
         prof = set_profile(core, data["car"], reset=data.get("param") or "all")
         tick(core)
         return {"ok": True, "profile": prof}
+    if name == "enabled":
+        reg = reg_of(core)
+        reg["settings"]["enabled"] = bool(data["enabled"])
+        save_json(SETTINGS, reg["settings"])
+        tick(core)
+        return {"ok": True, "enabled": reg["settings"]["enabled"]}
     if name == "say":
         return {"ok": True, "reply": cmds.handle(core, ["say", *data["text"].split()])}
     if name == "view":

@@ -149,3 +149,9 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   the reported MaxTorqueAtVel. Turbo-only fields: +0x54, +0x58, +0x98 (spool?).
 - Engine block per car (E-0x40..E+0xC0, 9 cars) compared side by side: +0x0C/+0x10/+0x14/+0x1C/+0x28
   are curve-shape constants from the car definition; +0x7C..+0xAC live state.
+- **Rev range**: E+0x4C and E+0x50 x r move the power band (cam-like). XFG r = 1.25: torque peak
+  5500 -> 6250 rpm (x1.136 = r^0.57), peak torque x0.921 (r^-0.37), more top-end torque.
+- **Wheel blocks** (0x540 apart, first around E-0x1B80..E-0x1640): setup copies (spring 22600/33500,
+  bump/rebound damping, brake torque at E-0x1750), tyre radius E-0x1720 (XFG 0.283 m, FZ50 0.3226 m),
+  tyre stiffness-like values E-0x1730/-0x172C/-0x1728, then repeated live contact data. No single
+  grip coefficient found.

@@ -43,6 +43,12 @@ header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; 
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .dot.on { background: var(--good); } .dot.off { background: var(--critical); }
 .spacer { flex: 1; }
+.master { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; padding: 5px 12px;
+          border: 1px solid var(--line); border-radius: 99px; }
+.master.off { color: var(--text-secondary); }
+.master input { accent-color: var(--accent); }
+.offnote { background: var(--surface-2); border-left: 3px solid var(--axis); padding: 8px 12px; margin: 0 18px 12px;
+           border-radius: 6px; font-size: 13px; color: var(--text-secondary); }
 main { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 20px; padding: 20px; max-width: 1280px; margin: 0 auto; }
 @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
 .panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -119,6 +125,8 @@ td, th { padding: 3px 12px 3px 0; text-align: right; } th { color: var(--text-se
   <h1>lfstweak</h1>
   <div class="status" id="status"></div>
   <div class="spacer"></div>
+  <label class="master" title="Off puts every car back to stock; your profiles are kept">
+    <input type="checkbox" id="master"> <span id="mastertxt">Tweaks on</span></label>
   <button class="link" id="theme" title="Toggle light/dark">◐ theme</button>
 </header>
 <main>
@@ -185,6 +193,9 @@ function renderStatus() {
 function render() {
   renderStatus();
   const s = state;
+  $("#master").checked = s.enabled;
+  $("#mastertxt").textContent = s.enabled ? "Tweaks on" : "Tweaks off";
+  $(".master").classList.toggle("off", !s.enabled);
   const onTrack = s.cars.filter(c => c.on_track && c.car);
   const prof = s.profiles;
   $("#ontrack").innerHTML = onTrack.length ? onTrack.map(c => {
@@ -236,6 +247,7 @@ function renderDetail() {
   const who = cars.map(c => c.ai ? c.name + " (AI)" : "you").join(", ");
   $("#carsub", el).textContent = cars.length ? "on track: " + who : "not on track — changes apply next time you drive it";
   $("#badnote", el).style.display = bad ? "" : "none";
+  $("#offnote", el).style.display = s.enabled ? "none" : "";
   // derived figures
   const si = model.stock_info, ni = model.info;
   const fig = (k, v, sv, unit, d = 0) => {
@@ -267,6 +279,7 @@ function buildDetail(code, model) {
   el.innerHTML = `
   <section class="panel">
     <div class="carhead"><span class="big">${esc(code)}</span><span class="sub" id="carsub"></span></div>
+    <div class="offnote" id="offnote" style="display:none">Tweaks are switched off: every car runs stock. Your settings below are kept.</div>
     <div class="warn" id="badnote" style="display:none">This car's memory doesn't match the known layout, so lfstweak won't touch it.</div>
     <div class="params">${Object.keys(model.schema).map(key => {
       const s = model.schema[key];
@@ -407,6 +420,7 @@ function lineChart(el, series, o) {
 addEventListener("resize", debounce(drawCharts, 150));
 
 // ------------------------------------------------------------ LFS command box
+$("#master").onchange = e => api("enabled", {enabled: e.target.checked});
 $("#cmdform").onsubmit = async e => {
   e.preventDefault();
   const text = $("#cmd").value.trim();

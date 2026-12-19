@@ -17,6 +17,8 @@ On the page: pick a car on the left (cars on track, or saved profiles), move the
 apply live and are saved per car model (`profiles.json`); they're re-applied automatically
 whenever LFS rebuilds the car (new race, rejoining, restarting LFS). By default a profile only
 affects your own car; tick "Also apply to AI drivers" to give AI cars of that model the same tweaks.
+The **Tweaks on/off** switch at the top puts every car back to stock (profiles kept), for quick
+before/after comparisons.
 
 | Setting | What it does | Verified |
 |---|---|---|
@@ -24,6 +26,7 @@ affects your own car; tick "Also apply to AI drivers" to give AI cars of that mo
 | Rev limit | where the limiter cuts in | on track |
 | Idle | idle speed | live, parked car |
 | Power | whole torque curve x % (rpm character kept) | curve x exactly % |
+| Rev range | moves the power band up or down the rev range, like a cam change | torque peak rpm x r^0.57 measured |
 | Turbo boost | boost pressure, turbo cars only | live boost and engine torque |
 | Weight | car mass the physics uses (driver excluded, as LFS shows it) | tyre loads in telemetry |
 

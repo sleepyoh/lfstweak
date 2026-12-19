@@ -32,19 +32,23 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 | Rev limit | verified (earlier on track) |
 | Idle | verified live (AI parked via IS_AIC) |
 | Power % | verified: curve x exactly p |
+| Rev range % | measured: moves the power band (cam-like); peak summaries estimated |
+| Turbo boost (turbo cars) | verified: live boost and real engine torque follow it |
+| Master on/off switch | done |
+| Safety | layout check before writes; never writes to a rebuilt / changed-model object |
 | Weight | verified: physics mass from tyre loads |
 | Car registry: engine object -> PLID by position, rebuild detection | done |
 | Per-car profiles, auto re-apply after rebuild | done (profiles.json) |
 | Web UI (daemon, port 8099) | done: sliders, profiles, measured curves, live telemetry |
 | Clutch | not needed (no slip up to ~500 Nm) |
-| Player's own car | mapping logic same as AI; not yet tested with a joined player |
+| Player's own car | verified (joined player mapped as "you", profile applied, AI untouched) |
 
 ## Next steps
 
-1. Test with the player's own car (join race from setup), then with you driving.
+1. You driving: feel, and whether anything behaves differently from the AI tests.
 2. Inertia fields +0x2C8/+0x2CC (engine mass x r^2): scale with engine mass delta.
-3. More tweaks worth finding: tyre grip, downforce, engine inertia (rev response), turbo boost,
-   steering lock beyond the garage limit, brake torque beyond the garage limit.
+3. More tweaks worth finding: tyre grip (wheel blocks known, no single grip value found yet),
+   drag/top speed, engine inertia (rev response), steering lock / brake torque beyond garage limits.
 4. Launcher: one command that starts the daemon and opens the UI.
 5. Robustness: signature checks are in place (layout check before any write); keep offsets in
    tweaks.py only.
