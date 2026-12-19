@@ -348,7 +348,7 @@ def find_sound_copies(m, e, st, find_bytes):
     on the heap). Find them by pattern: f32 displacement, then cyl u8, layout u8, 0, 0, then the
     engine's +0x0C value. Excludes the engine object itself and LFS.exe's data (demo car blocks)."""
     disp = struct.pack("<f", st[DISP])
-    nxt = m.read(e + 0x0C, 4)
+    nxt = struct.pack("<f", st[BOOST])  # stock +0x0C: our turbo setting may have changed the live one
     out = []
     for a in find_bytes(m, disp, writable=True):
         if a == e + DISP or a >= 0x70000000:

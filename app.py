@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import struct
 import time
 import urllib.parse
 
@@ -74,6 +75,7 @@ def tick(core):
         return
     reg["_m"] = m
     reg["_players"] = core.state.get("is", {}).get("players", {})
+    reg["_sta"] = core.state.get("is", {}).get("sta", {})
     profiles_cached(reg)
     try:
         garage_lock(reg, m)
@@ -301,6 +303,8 @@ def apply_all(core, reg, m, st):
         if T.STEER_LOCK in (rec["applied"] or {}) and T.STEER_LOCK not in values and "steer" in rec["stock"]:
             m.write(e + T.STEER_LOCK, bytes([int(rec["stock"]["steer"])]))
         hold_tyres(m, rec, want, reg)
+        if want.get("cyl") is not None or want.get("layout") is not None:
+            write_sound(m, rec, values) if not rec.get("sound") else None
         if same and all(T.holds_value(m, e, off, v) for off, v in values.items()):
             continue
         T.write(m, e, values)
@@ -396,10 +400,14 @@ def write_sound(m, rec, values):
     if T.CYL not in values:
         return
     cyl, lay = values[T.CYL][1], values[T.LAYOUT][1]
-    if "sound" not in rec:
+    if not rec.get("sound"):
         if cyl == rec["stock"].get("cyl") and lay == rec["stock"].get("layout"):
             return  # nothing to change, don't search
+        if time.time() < rec.get("sound_retry", 0):
+            return
         rec["sound"] = T.find_sound_copies(m, rec["e"], rec["stock"], cmds.find_bytes)
+        if not rec["sound"]:
+            rec["sound_retry"] = time.time() + 10
         cmds.log_app(f"{rec.get('code')} sound copies: {[hex(a) for a in rec['sound']]}")
     for a in rec["sound"]:
         if T.sound_ok(m, a, rec["stock"]):
@@ -484,9 +492,19 @@ def capture_air(reg, st, pkts):
     cmds.log_app(f"{rec.get('code')} tyres calibrated at {airs} C: k {[round(k) for k in ks]}")
 
 
+def core_track(reg):
+    sta = reg.get("_sta") or {}
+    return (sta.get("track"), sta.get("weather"))
+
+
 def track_ambient(reg, pkts):
     """Ambient temperature = the lowest tyre air temperature (OutSim) seen for at least ~1 s in total
     (100 packets): tyres never get colder than the air, and single odd readings don't count."""
+    track = core_track(reg)
+    if reg.get("air_track") != track:  # ambient differs per track/weather: start over
+        reg["air_track"] = track
+        reg["air_hist"] = {}
+        reg["ambient"] = None
     hist = reg.setdefault("air_hist", {})
     for t, d in pkts:
         p = cmds.parse_outsim(d)
@@ -649,7 +667,36 @@ def cmd_tyrek(core, args):
     return f"{code} tyre calibration {ks}"
 
 
-APP_CMDS = {"tyrek": cmd_tyrek, "tweaks": cmd_tweaks, "cars": cmd_cars, "set": cmd_set, "reset": cmd_reset, "profiles": cmd_profiles,
+def cmd_carstate(core, args):
+    """carstate: JSON of the registry's internal per-car state (for tests)"""
+    reg = reg_of(core)
+    m = core.attach()
+    out = []
+    for r in sorted_cars(reg):
+        if not r["plid"]:
+            continue
+        held = None
+        if r.get("applied"):
+            held = all(T.holds_value(m, r["e"], off, v) for off, v in r["applied"].items())
+        temps = None
+        ks = r.get("tyre_k") or reg.get("tyre_k_model", {}).get(r.get("code")) \
+            or reg["settings"].get("tyre_k", {}).get(r.get("code"))
+        if ks:
+            cur = T.read_tyres(m, r["e"])
+            temps = T.tyre_temps(cur, ks) if cur else None
+        out.append({"e": r["e"], "plid": r["plid"], "code": r.get("code"), "ai": r.get("ai"), "bad": r["bad"],
+                    "tweaks": r["tweaks"], "held": held, "sound": [hex(a) for a in r.get("sound", [])],
+                    "sound_bytes": [list(m.read(a, 2)) for a in r.get("sound", [])],
+                    "tyre_k": ks, "tyre_copy": r.get("tyre_copy"), "tyre_temps": temps,
+                    "clutch_heat": T.rf32(m, r["e"] + T.CLUTCH_HEAT), "live_boost": T.rf32(m, r["e"] + T.LIVE_BOOST[0]),
+                    "flags": struct.unpack("<i", m.read(r["e"] + T.ENGINE_FLAGS, 4))[0],
+                    "mass_base": T.rf32(m, r["e"] + T.MASS_BASE[0]), "driver": T.driver_kg(r["stock"]),
+                    "stock": {"disp": r["stock"][T.DISP], "mass": r["stock"][T.MASS_DISPLAY],
+                              "turbo": T.is_turbo(r["stock"]), "boost0c": r["stock"].get(T.BOOST), "cyl": r["stock"].get("cyl"), "layout": r["stock"].get("layout")}})
+    return json.dumps(out)
+
+
+APP_CMDS = {"carstate": cmd_carstate, "tyrek": cmd_tyrek, "tweaks": cmd_tweaks, "cars": cmd_cars, "set": cmd_set, "reset": cmd_reset, "profiles": cmd_profiles,
             "size": cmd_size, "manual": cmd_manual}
 
 
