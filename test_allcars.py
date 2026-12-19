@@ -63,6 +63,7 @@ def check(code):
     if not model:
         return {"car": code, "error": "no stock values known (never seen)"}
     prof = profile_for(code, model["schema"])
+    saved = st["profiles"].get(code)  # the user's own profile: put back afterwards
     api("reset", {"car": code})
     api("profile", {"car": code, "params": prof, "ai": True})
     t0 = time.time()
@@ -98,9 +99,16 @@ def check(code):
     # bias from downforce and load transfer, so absolute values aren't compared.)
     r["mass"] = abs(c["mass_base"] - (prof["mass"] + (c["driver"] or 0))) < 0.5
     r["mass_kg"] = f"{est:.0f}/{want_phys:.0f}" if est else "n/a (no slow samples)"
-    api("reset", {"car": code})
-    api("profile", {"car": code, "ai": False})
+    restore(code, saved)
     return r
+
+
+def restore(code, saved):
+    api("reset", {"car": code})
+    if saved:
+        api("profile", {"car": code, "params": saved.get("params", {}), "ai": bool(saved.get("ai"))})
+    else:
+        api("profile", {"car": code, "ai": False})
 
 
 def main():

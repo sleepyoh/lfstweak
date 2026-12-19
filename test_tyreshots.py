@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 
 from harness import rebuild
 from lt import call
-from test_allcars import api, carstate
+from test_allcars import api, carstate, restore
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHOTS = os.path.join(HERE, "tyreshots")
@@ -59,6 +59,7 @@ def main():
     cars = [a.upper() for a in sys.argv[3 if mode == "hold" else 2:]] or sorted(api("state")["models"])
     os.makedirs(SHOTS, exist_ok=True)
     tiles, info = [], {}
+    saved_all = api("state")["profiles"]
     for code in cars:
         api("reset", {"car": code})
         params = {"tyrehold": 1, "tyretemp": target} if mode == "hold" else {}
@@ -73,8 +74,7 @@ def main():
         info[code] = {"air_RL_RR_FL_FR": air, "lfstweak_FL_FR_RL_RR": calc}
         tiles.append((code, img, f"air {air}  calc {calc}"))
         print(code, info[code], flush=True)
-        api("reset", {"car": code})
-        api("profile", {"car": code, "ai": False})
+        restore(code, saved_all.get(code))
     # grid: 2 columns, label above each tile
     tw = max(t[1].width for t in tiles)
     th = max(t[1].height for t in tiles) + 22
