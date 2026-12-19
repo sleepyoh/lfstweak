@@ -111,28 +111,30 @@ def garage_lock(reg, m):
     want = reg["settings"].get("garagelock")
     addr = reg.get("garage_fn")
     if addr is None:
-        if not want and not reg.get("garage_patched"):
+        if reg.get("garage_searched"):
             return
+        reg["garage_searched"] = True  # once per LFS session (2 MB scan)
+        tail = GARAGE_LOCK_SIG[6:]  # the first 6 bytes may already be patched: search on the rest
         for ra, rb, perms, path in m.regions(False, 0x70000000, 0x7c000000):
             if "x" not in perms:
                 continue
-            buf = m.read(ra, rb - ra)
-            i = buf.find(GARAGE_LOCK_SIG) if buf else -1
-            if i != -1:
-                addr = reg["garage_fn"] = ra + i
+            buf = m.read(ra, rb - ra) or b""
+            i = buf.find(tail)
+            while i != -1 and i >= 6:
+                head = buf[i - 6:i]
+                if head == GARAGE_LOCK_SIG[:6] or (head[0] == 0xB8 and head[2:6] == bytes([0, 0, 0, 0xC3])):
+                    addr = reg["garage_fn"] = ra + i - 6
+                    break
+                i = buf.find(tail, i + 1)
+            if addr is not None:
                 break
         if addr is None:
-            for ra, rb, perms, path in m.regions(False, 0x70000000, 0x7c000000):
-                buf = m.read(ra, rb - ra) or b""
-                i = buf.find(GARAGE_LOCK_SIG)
-                if i != -1:
-                    addr = reg["garage_fn"] = ra + i
-                    break
-        if addr is None:
+            cmds.log_app("garage steering limit: function not found")
             return
     cur = m.read(addr, 6)
-    ours = cur[0] == 0xB8 and cur[2:6] == b"\0\0\0\xc3"
+    ours = cur[0] == 0xB8 and cur[2:6] == bytes([0, 0, 0, 0xC3])
     if not (cur == GARAGE_LOCK_SIG[:6] or ours):
+        cmds.log_app(f"garage steering limit: unknown bytes {cur.hex()} at {addr:#x}, not touching")
         return  # unknown bytes: don't touch
     target = bytes([0xB8, int(want), 0, 0, 0, 0xC3]) if want else GARAGE_LOCK_SIG[:6]
     if cur != target:
