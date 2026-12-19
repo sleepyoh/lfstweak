@@ -228,3 +228,20 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
 - **Clutch capacity = E+0x6C** (x displacement^(5/3) in LFS's own builds, so `size` raises it; power %
   and turbo don't). User test, XRG at ~790 Nm (2650 cc, 1.6 bar, 123%): clutch strength 50% and 100%
   slip, 300% no slip at all. Explains the earlier "no slip at 500 Nm" (that torque came from size).
+
+## Tyre state (SOLVED 2026-12-19, burnout + whole-memory snapshots)
+
+- Per wheel block (TYRE_BLOCKS E-0x1720 FL, -0x11E0 FR, -0xCA0 RL, -0x760 RR), from block+8:
+  16 elements x 36 bytes: [x, v] x 3 (inner/middle/outer), c0, c1. x = tread thickness (m, ~9.5 mm
+  new; burnout took the rears to 8.1 mm), v = surface heat, c = carcass heat.
+- Temperature (K) = v / x / k, k per wheel (depends on the tyre: XRG front ~9800 vs rear ~11700).
+  Calibrate k only with an evenly cold set: OutSim tyre air temps (OutSimWheel byte AirTemp) all
+  equal, 2-20 s after spawn. Kept per model.
+- **The physics state exists twice** (car object + a copy elsewhere on the heap, one step apart while
+  driving): writes stick only when both are written. Copy found by approximate pattern match outside
+  the car object (an exact match only works while parked; a careless match found the car's own next
+  wheel block and the resulting write into engine data crashed LFS).
+- Values near the wheel blocks that follow temperature but are rewritten every frame (derived):
+  the per-wheel E-0x13D4 etc., several LFS.exe arrays (graph/scratch buffers).
+- Verified: hold at 60 C shows 60/60/60 on F9 (AI XFG and the user's XRG after a cold calibration);
+  no-wear keeps the tread.

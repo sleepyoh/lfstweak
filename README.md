@@ -31,6 +31,8 @@ before/after comparisons.
 | Turbo boost | boost pressure, whenever the car has a turbo | live boost and engine torque |
 | Clutch strength | torque the clutch holds (raise it with big power or turbo) | on track: XRG ~790 Nm slips at 50/100%, none at 300% |
 | Clutch never overheats | keeps the clutch cool (a hot clutch slips: the F9 "CT" bar) | clutch temperature held at 0 |
+| Hold tyre temperature | keeps all four tyres at the temperature you pick (calibrates on cold tyres after spawn: sit still ~5 s) | F9 shows the set temperature |
+| No tyre wear | tread never wears down | tread thickness held |
 | Steering lock | max steering angle, 5-90 deg, beyond the garage limit | FOX 20 -> 55 deg at the wheels (OutSim), live |
 | Cylinders / Engine layout | 1-16 cylinders, inline / flat / V: changes the engine sound | listened: 1-cyl, V6 and flat-4 all audibly different |
 | Weight | car mass the physics uses (driver excluded, as LFS shows it) | tyre loads in telemetry |
