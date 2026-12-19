@@ -249,3 +249,8 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   Measured with LFS's own 1.5x builds: XFG 0.0979, XRG 0.0890, FBM 0.1336 per kg; other cars use
   0.449 x inertia / display mass (fits those three within ~5% of the change). verify_size on the XRG
   at 2700 cc: every physics field exact, incl. both inertia values.
+- **Garage steering limit SOLVED (code)**: the garage builds the "Maximum Lock" slider (label via the
+  runtime string slot for key 3a_maxlkval) with min 10 and max = call 0x7AB800D0(car). That function is
+  hard-coded per car type (jump table on car id byte +0x1F8: returns 30, 45, ...; mods: max(15, mod byte)).
+  Patching its first 6 bytes (55 8B EC 83 E4 F8) to B8 NN 00 00 00 C3 (mov eax, NN; ret) sets the limit
+  for every car; the user confirmed the slider goes to 60 and the car steers further. Found by signature.

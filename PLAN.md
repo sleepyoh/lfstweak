@@ -43,7 +43,7 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 | Clutch | strength slider (capacity E+0x6C, verified on track) + 'never overheats' switch (E+0x74) |
 | Turbo on/off | done (flag bit E-0x14) |
 | Cylinders / layout | done (engine object + 2 sound copies; verified by ear) |
-| Steering lock | done (live setup copy E-0x1AD0, 5-90 deg) |
+| Steering lock | done (live setup copy E-0x1AD0, 5-90 deg) + garage limit patch |
 | Tyre temperature hold / no wear | done (double-buffered tyre state, per-wheel calibration) |
 | Player's own car | verified (joined player mapped as "you", profile applied, AI untouched) |
 
