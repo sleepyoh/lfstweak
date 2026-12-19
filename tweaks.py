@@ -106,6 +106,10 @@ def driver_kg(st):
 # ---------------------------------------------------------------- parameters
 # key: (label, unit, stock value from stock dict, min, max, step)
 PARAMS = {
+    "cyl": {"label": "Cylinders", "hint": "engine sound", "unit": "", "step": 1,
+            "stock": lambda st: float(st.get("cyl", 4)), "min": lambda s: 1, "max": lambda s: 16},
+    "layout": {"label": "Engine layout", "kind": "choice", "hint": "engine sound",
+               "options": {0: "Inline", 1: "Flat", 2: "V"}, "stock": lambda st: float(st.get("layout", 0))},
     "size": {"label": "Engine size", "unit": "cc", "step": 10,
              "stock": lambda st: st[DISP], "min": lambda s: max(50, s * 0.25), "max": lambda s: min(12000, s * 4)},
     "rev": {"label": "Rev limit", "unit": "rpm", "step": 50,
@@ -116,6 +120,11 @@ PARAMS = {
               "stock": lambda st: 100.0, "min": lambda s: 25, "max": lambda s: 400},
     "revrange": {"label": "Cam (power band)", "hint": "moves peak power to higher or lower rpm", "unit": "%", "step": 1,
                  "stock": lambda st: 100.0, "min": lambda s: 60, "max": lambda s: 180},
+    "turbo": {"label": "Turbo", "kind": "toggle", "hint": "fit or remove a turbo",
+              "stock": lambda st: 1.0 if is_turbo(st) else 0.0},
+    "boost": {"label": "Turbo boost", "unit": "bar", "step": 0.05, "digits": 2, "needs": "turbo",
+              "stock": lambda st: st[BOOST] if is_turbo(st) else DEFAULT_BOOST,
+              "min": lambda s: 0.0, "max": lambda s: 3.0},
     "clutch": {"label": "Clutch strength", "hint": "torque the clutch holds before slipping; raise it for big power", "unit": "%", "step": 5,
                "stock": lambda st: 100.0, "min": lambda s: 50, "max": lambda s: 1000},
     "noclutchheat": {"label": "Clutch never overheats", "kind": "toggle",
@@ -130,15 +139,6 @@ PARAMS = {
     "steer": {"label": "Steering lock angle", "needs": "steeron", "hint": "max steering angle, beyond the garage limit", "unit": "°", "step": 1,
               "stock": lambda st: float(st.get("steer", 30)), "min": lambda s: 5, "max": lambda s: 90,
               "unknown": lambda st: "steer" not in st},
-    "turbo": {"label": "Turbo", "kind": "toggle", "hint": "fit or remove a turbo",
-              "stock": lambda st: 1.0 if is_turbo(st) else 0.0},
-    "boost": {"label": "Turbo boost", "unit": "bar", "step": 0.05, "digits": 2, "needs": "turbo",
-              "stock": lambda st: st[BOOST] if is_turbo(st) else DEFAULT_BOOST,
-              "min": lambda s: 0.0, "max": lambda s: 3.0},
-    "cyl": {"label": "Cylinders", "hint": "engine sound", "unit": "", "step": 1,
-            "stock": lambda st: float(st.get("cyl", 4)), "min": lambda s: 1, "max": lambda s: 16},
-    "layout": {"label": "Engine layout", "kind": "choice", "hint": "engine sound",
-               "options": {0: "Inline", 1: "Flat", 2: "V"}, "stock": lambda st: float(st.get("layout", 0))},
     "mass": {"label": "Weight", "unit": "kg", "step": 5,
              "stock": lambda st: st[MASS_DISPLAY], "min": lambda s: s * 0.3, "max": lambda s: s * 3},
 }
