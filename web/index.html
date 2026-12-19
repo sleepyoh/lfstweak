@@ -245,7 +245,8 @@ function renderDetail() {
   const cars = s.cars.filter(c => c.car === code && c.on_track);
   const viewed = cars.find(c => c.plid === s.game.view_plid);
   const bad = cars.some(c => c.bad);
-  if (!el.dataset.built || el.dataset.built !== code) buildDetail(code, model);
+  const sig = code + ":" + Object.keys(model.schema).join(",");
+  if (el.dataset.built !== sig) buildDetail(code, model, sig);
   // values (don't clobber a field being edited)
   for (const key of Object.keys(model.schema)) {
     const sch = model.schema[key], row = $(`.param[data-key="${key}"]`, el);
@@ -303,9 +304,9 @@ function renderDetail() {
   for (const b of el.querySelectorAll("#viewbtns button")) b.onclick = () => api("view", {plid: +b.dataset.plid});
 }
 
-function buildDetail(code, model) {
+function buildDetail(code, model, sig) {
   const el = $("#detail");
-  el.dataset.built = code;
+  el.dataset.built = sig;
   el.innerHTML = `
   <section class="panel">
     <div class="carhead"><span class="big">${esc(code)}</span><span class="sub" id="carsub"></span></div>
@@ -324,7 +325,7 @@ function buildDetail(code, model) {
         <div></div>
         <button class="link" title="Back to stock">reset</button></div>`;
       return `<div class="param" data-key="${key}">
-        <label>${esc(s.label)}<span class="stockval">${s.hint ? esc(s.hint) + " · " : ""}stock ${fmt(s.stock, s.digits || 0)} ${esc(s.unit)}</span></label>
+        <label>${esc(s.label)}<span class="stockval">${s.hint ? esc(s.hint) + " · " : ""}${s.unknown ? "stock: read the first time you drive it" : `stock ${fmt(s.stock, s.digits || 0)} ${esc(s.unit)}`}</span></label>
         <input type="range" min="${s.min}" max="${s.max}" step="${s.step}">
         <div class="num"><input type="number" min="${s.min.toFixed(s.digits || 0)}" max="${s.max.toFixed(s.digits || 0)}" step="${s.step}"><span>${esc(s.unit)}</span></div>
         <button class="link" title="Back to stock">reset</button></div>`;

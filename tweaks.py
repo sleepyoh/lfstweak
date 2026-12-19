@@ -91,15 +91,13 @@ PARAMS = {
     "revrange": {"label": "Cam (power band)", "hint": "moves peak power to higher or lower rpm", "unit": "%", "step": 1,
                  "stock": lambda st: 100.0, "min": lambda s: 60, "max": lambda s: 180},
     "steer": {"label": "Steering lock", "hint": "max steering angle, beyond the garage limit", "unit": "°", "step": 1,
-              "stock": lambda st: float(st["steer"]), "min": lambda s: 5, "max": lambda s: 90,
-              "available": lambda st: "steer" in st},
+              "stock": lambda st: float(st.get("steer", 30)), "min": lambda s: 5, "max": lambda s: 90,
+              "unknown": lambda st: "steer" not in st},
     "turbo": {"label": "Turbo", "kind": "toggle", "hint": "fit or remove a turbo",
-              "stock": lambda st: 1.0 if is_turbo(st) else 0.0,
-              "available": lambda st: "flags" in st},
+              "stock": lambda st: 1.0 if is_turbo(st) else 0.0},
     "boost": {"label": "Turbo boost", "unit": "bar", "step": 0.05, "digits": 2, "needs": "turbo",
               "stock": lambda st: st[BOOST] if is_turbo(st) else DEFAULT_BOOST,
-              "min": lambda s: 0.0, "max": lambda s: 3.0,
-              "available": lambda st: is_turbo(st) or "flags" in st},
+              "min": lambda s: 0.0, "max": lambda s: 3.0},
     "noclutchheat": {"label": "Clutch never overheats", "kind": "toggle",
                      "hint": "a hot clutch slips; this keeps it cool", "stock": lambda st: 0.0},
     "cyl": {"label": "Cylinders", "hint": "engine sound", "unit": "", "step": 1,
@@ -144,7 +142,7 @@ def schema(st):
         hi = math.floor(p["max"](s) / step + 1e-9) * step
         out[k] = {"label": p["label"], "hint": p.get("hint", ""), "unit": p["unit"], "step": step, "stock": s,
                   "min": round(lo, 6), "max": round(hi, 6), "digits": p.get("digits", 0),
-                  "needs": p.get("needs")}
+                  "needs": p.get("needs"), "unknown": bool(p.get("unknown", lambda st: False)(st))}
     return out
 
 
@@ -280,7 +278,7 @@ def clean(tweaks, st):
             v = 1.0 if v >= 0.5 else 0.0
         elif sch[key].get("kind") == "choice" or key in ("cyl", "steer"):
             v = float(round(v))
-        if abs(v - sch[key]["stock"]) > 1e-6 * max(1.0, abs(v)):
+        if sch[key].get("unknown") or abs(v - sch[key]["stock"]) > 1e-6 * max(1.0, abs(v)):
             out[key] = v
     return out
 
