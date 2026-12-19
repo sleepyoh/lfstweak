@@ -43,7 +43,7 @@ DEFAULT_BOOST = 0.75
 SETUP = -0x1AE8               # the car's live setup (same layout as a .set file, 132 bytes)
 STEER_LOCK = SETUP + 0x18     # u8 degrees, read live by the steering (garage max is per car; 90 works)
 SETUP_BRAKE = SETUP + 0x10    # f32 brake strength (layout check)
-CLUTCH_CAP = 0x6C            # suspected clutch torque capacity (x displacement^(5/3) in LFS's own builds)
+CLUTCH_CAP = 0x6C            # clutch torque capacity (x displacement^(5/3) in LFS's own builds); verified on track
 CLUTCH_COOL_ABOVE = 0.25     # reset clutch temperature only above this (each external write = "CRC CHANGED")
 CLUTCH_HEAT = 0x74            # live clutch temperature, 0 = cool, 1 = red (F9 display "CT")
 POWER_SCALED = (0x44, -0x0C, -0x08, 0x5C, 0x64, PEAK_TORQUE_X4)  # x power factor: verified, curve x1.500 at every rpm
@@ -104,7 +104,7 @@ PARAMS = {
               "stock": lambda st: 100.0, "min": lambda s: 25, "max": lambda s: 400},
     "revrange": {"label": "Cam (power band)", "hint": "moves peak power to higher or lower rpm", "unit": "%", "step": 1,
                  "stock": lambda st: 100.0, "min": lambda s: 60, "max": lambda s: 180},
-    "clutch": {"label": "Clutch strength", "hint": "torque the clutch holds before slipping (test)", "unit": "%", "step": 5,
+    "clutch": {"label": "Clutch strength", "hint": "torque the clutch holds before slipping; raise it for big power", "unit": "%", "step": 5,
                "stock": lambda st: 100.0, "min": lambda s: 50, "max": lambda s: 1000},
     "steer": {"label": "Steering lock", "hint": "max steering angle, beyond the garage limit", "unit": "°", "step": 1,
               "stock": lambda st: float(st.get("steer", 30)), "min": lambda s: 5, "max": lambda s: 90,
@@ -177,7 +177,7 @@ def compute(st, tweaks):
     w[0x50] *= rr
     for off, p in {0x60: 0.57, 0x68: 0.57, 0x64: -0.37, PEAK_TORQUE_X4: -0.37, 0x5C: 0.2}.items():
         w[off] *= rr ** p
-    # clutch strength %: E+0x6C x c. Suspected clutch torque capacity: LFS scales it with
+    # clutch strength %: E+0x6C x c = clutch torque capacity (user test: 50/100% slip, 300% none): LFS scales it with
     # displacement^(5/3) (bigger engine, bigger clutch) but power % and turbo don't touch it.
     w[CLUTCH_CAP] *= tweaks.get("clutch", 100.0) / 100
     # power %: the whole torque curve x p (torque scale and both friction terms), rpm character kept

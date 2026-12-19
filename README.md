@@ -29,6 +29,7 @@ before/after comparisons.
 | Cam (power band) | moves peak power to higher or lower rpm, like a cam change | torque peak rpm x r^0.57 measured |
 | Turbo | fit a turbo to any car, or remove a stock one | live boost and engine torque (XRT 318 -> 149 Nm off) |
 | Turbo boost | boost pressure, whenever the car has a turbo | live boost and engine torque |
+| Clutch strength | torque the clutch holds (raise it with big power or turbo) | on track: XRG ~790 Nm slips at 50/100%, none at 300% |
 | Clutch never overheats | keeps the clutch cool (a hot clutch slips: the F9 "CT" bar) | clutch temperature held at 0 |
 | Steering lock | max steering angle, 5-90 deg, beyond the garage limit | FOX 20 -> 55 deg at the wheels (OutSim), live |
 | Cylinders / Engine layout | 1-16 cylinders, inline / flat / V: changes the engine sound | listened: 1-cyl, V6 and flat-4 all audibly different |

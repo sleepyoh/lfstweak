@@ -40,7 +40,7 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 | Car registry: engine object -> PLID by position, rebuild detection | done |
 | Per-car profiles, auto re-apply after rebuild | done (profiles.json) |
 | Web UI (daemon, port 8099) | done: sliders, profiles, measured curves, live telemetry |
-| Clutch | 'never overheats' switch (clutch temperature E+0x74 held at 0); strength not found, not needed when cool |
+| Clutch | strength slider (capacity E+0x6C, verified on track) + 'never overheats' switch (E+0x74) |
 | Turbo on/off | done (flag bit E-0x14) |
 | Cylinders / layout | done (engine object + 2 sound copies; verified by ear) |
 | Steering lock | done (live setup copy E-0x1AD0, 5-90 deg) |

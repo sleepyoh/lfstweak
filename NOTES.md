@@ -225,3 +225,6 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   car every frame (writing 60 is reset at once). The per-car source isn't a byte or float that changes
   between cars (each car keeps its own value); not found. Garage ranges from the user: XFG 10-30,
   FZ50 10-45, XRG 10-45.
+- **Clutch capacity = E+0x6C** (x displacement^(5/3) in LFS's own builds, so `size` raises it; power %
+  and turbo don't). User test, XRG at ~790 Nm (2650 cc, 1.6 bar, 123%): clutch strength 50% and 100%
+  slip, 300% no slip at all. Explains the earlier "no slip at 500 Nm" (that torque came from size).
