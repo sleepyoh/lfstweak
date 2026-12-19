@@ -241,6 +241,12 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   driving): writes stick only when both are written. Copy found by approximate pattern match outside
   the car object (an exact match only works while parked; a careless match found the car's own next
   wheel block and the resulting write into engine data crashed LFS).
+- **Copy search fixes (2026-12-19 late, user drove XRG at Westhill):** the search used to stop at
+  the first front-left match, which was often a leftover car object of an earlier spawn (offset
+  0x8a60000 = exactly the old engine object), so the hold only worked while paused. Now it skips all
+  known car objects and accepts only a 4-wheel match. Under hard driving the two copies' heat values
+  differ by >3%, so a copy that already matched is re-checked loosely (tread 2%, rest 25%) and kept per
+  spawn. Result: user pushing hard, rears max 64.7 C at a 60 C target (was 86).
 - Values near the wheel blocks that follow temperature but are rewritten every frame (derived):
   the per-wheel E-0x13D4 etc., several LFS.exe arrays (graph/scratch buffers).
 - Verified: hold at 60 C shows 60/60/60 on F9 (AI XFG and the user's XRG after a cold calibration);
