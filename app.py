@@ -20,6 +20,7 @@ import tweaks as T
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 CURVES = os.path.join(HERE, "curves.json")
+KNOWN = os.path.join(HERE, "known_cars.json")  # stock values per model, so profiles are editable off track
 SCAN_EVERY = 10.0      # s, background engine scan
 SCAN_AFTER_EVENT = 1.5  # s after a car joins/resets/race starts
 MCI_EVERY = 1.0
@@ -40,9 +41,15 @@ web UI: http://127.0.0.1:8099/
 
 
 def reg_of(core):
-    return core.state.setdefault("reg", {"cars": {}, "last_scan": 0.0, "scan_due": None, "last_mci": 0.0,
-                                         "insim_retry": 0.0, "seq_seen": 0, "outsim_seen": 0.0,
-                                         "changed": {}, "curves": load_curves(), "curves_saved": time.time()})
+    """App state in core.state (survives reloads); missing keys are added when the code grows."""
+    reg = core.state.setdefault("reg", {})
+    defaults = {"cars": dict, "last_scan": float, "scan_due": lambda: None, "last_mci": float,
+                "insim_retry": float, "seq_seen": int, "outsim_seen": float, "changed": dict,
+                "curves": load_curves, "curves_saved": time.time, "known": lambda: load_json(KNOWN)}
+    for k, make in defaults.items():
+        if k not in reg:
+            reg[k] = make()
+    return reg
 
 
 def stock_values(st):
@@ -161,6 +168,9 @@ def apply_all(core, reg, m, st):
         pl = players.get(rec["plid"]) if rec["plid"] else None
         if pl:
             rec.update(code=pl["car"], ai=pl["ai"], name=pl["name"])
+            if not rec["bad"] and pl["car"] not in reg["known"]:
+                reg["known"][pl["car"]] = {str(k): v for k, v in rec["stock"].items()}
+                save_json(KNOWN, reg["known"])
         if not pl or rec["bad"]:
             continue
         want = T.clean(wanted(rec, pl, profiles), rec["stock"])
@@ -189,12 +199,28 @@ def profiles_cached(reg):
 
 
 # ---------------------------------------------------------------- torque curves per car + tweak set
-def load_curves():
+def load_json(path):
     try:
-        with open(CURVES) as f:
+        with open(path) as f:
             return json.load(f)
     except (FileNotFoundError, ValueError):
         return {}
+
+
+def save_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def load_curves():
+    return load_json(CURVES)
+
+
+def known_stock(reg, code):
+    k = reg["known"].get(code)
+    return {(int(o) if o.lstrip("-").isdigit() else o): v for o, v in k.items()} if k else None
 
 
 def record_curves(core, reg, st):
@@ -220,10 +246,7 @@ def record_curves(core, reg, st):
         b[1] += 1
     if time.time() - reg["curves_saved"] > 30:
         reg["curves_saved"] = time.time()
-        tmp = CURVES + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(reg["curves"], f)
-        os.replace(tmp, CURVES)
+        save_json(CURVES, reg["curves"])
 
 
 def curve_points(c):
@@ -237,7 +260,7 @@ def sorted_cars(reg):
 
 def find_stock(reg, code):
     rec = next((r for r in reg["cars"].values() if r.get("code") == code and not r["bad"]), None)
-    return rec["stock"] if rec else None
+    return rec["stock"] if rec else known_stock(reg, code)
 
 
 def set_profile(core, code, params=None, ai=None, reset=None):
@@ -368,6 +391,9 @@ def state_json(core):
         "players": [{"plid": p["plid"], "name": insim_text(p["name"]), "car": p["car"], "ai": p["ai"]}
                     for p in st.get("players", {}).values()],
         "cars": cars, "profiles": profiles, "params": list(T.PARAMS), "tel": tel,
+        "models": {code: {"schema": T.schema(st), "stock_info": T.compute(st, {})[1],
+                          "info": T.compute(st, T.clean(profiles.get(code, {}).get("params", {}), st))[1]}
+                   for code in sorted(set(reg["known"]) | set(profiles)) if (st := find_stock(reg, code))},
     }
 
 

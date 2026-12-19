@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lfstweak</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f6f4; --surface-1: #ffffff; --surface-2: #f0f0ee; --line: #e2e2df;
+  --text-primary: #191919; --text-secondary: #666666; --text-muted: #8a8a8a;
+  --accent: #257de0; --accent-ink: #ffffff;
+  --series-1: #257de0; --series-2: #f47230;
+  --grid: #ececea; --axis: #b9b9b6;
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+  --radius: 10px;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #111111; --surface-1: #191919; --surface-2: #222222; --line: #2e2e2e;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #777777;
+    --accent: #338ced; --accent-ink: #ffffff;
+    --series-1: #338ced; --series-2: #e76624;
+    --grid: #262626; --axis: #4a4a4a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --surface-1: #191919; --surface-2: #222222; --line: #2e2e2e;
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --text-muted: #777777;
+  --accent: #338ced; --accent-ink: #ffffff;
+  --series-1: #338ced; --series-2: #e76624;
+  --grid: #262626; --axis: #4a4a4a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); }
+header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--line);
+         background: var(--surface-1); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+.status { display: flex; gap: 14px; flex-wrap: wrap; color: var(--text-secondary); font-size: 13px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.dot.on { background: var(--good); } .dot.off { background: var(--critical); }
+.spacer { flex: 1; }
+main { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 20px; padding: 20px; max-width: 1280px; margin: 0 auto; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); }
+.panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--text-secondary);
+            margin: 0; padding: 14px 16px 8px; font-weight: 600; }
+.carlist { list-style: none; margin: 0; padding: 0 8px 8px; }
+.carlist li { padding: 9px 10px; border-radius: 8px; cursor: pointer; display: flex; gap: 10px; align-items: center; }
+.carlist li:hover { background: var(--surface-2); }
+.carlist li.sel { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+.code { font-weight: 650; font-variant-numeric: tabular-nums; min-width: 34px; }
+.who { color: var(--text-secondary); font-size: 13px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--text-secondary); }
+.tag.tweaked { border-color: var(--series-2); color: var(--text-primary); }
+.empty { color: var(--text-secondary); padding: 6px 18px 16px; font-size: 13px; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; min-width: 0; }
+.carhead { display: flex; align-items: baseline; gap: 12px; padding: 16px 18px 4px; flex-wrap: wrap; }
+.carhead .big { font-size: 22px; font-weight: 700; }
+.carhead .sub { color: var(--text-secondary); }
+.params { padding: 6px 18px 12px; }
+.param { display: grid; grid-template-columns: 120px 1fr 120px 64px; gap: 14px; align-items: center; padding: 10px 0;
+         border-bottom: 1px solid var(--line); }
+.param:last-child { border-bottom: 0; }
+.param label { font-weight: 600; }
+.param .stockval { color: var(--text-muted); font-size: 12px; font-weight: 400; display: block; }
+.param input[type=range] { width: 100%; accent-color: var(--accent); }
+.num { display: flex; align-items: center; gap: 6px; }
+.num input { width: 84px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line);
+             background: var(--surface-2); color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
+.num span { color: var(--text-secondary); font-size: 12px; }
+button { font: inherit; border-radius: 7px; border: 1px solid var(--line); background: var(--surface-2);
+         color: var(--text-primary); padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--axis); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.link { border: 0; background: none; color: var(--text-secondary); padding: 4px; font-size: 12px; }
+button.link:hover { color: var(--text-primary); }
+button:disabled { opacity: .4; cursor: default; }
+.changed { color: var(--text-primary); }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 18px 16px; }
+.toggle { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
+.figs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line);
+        border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); overflow: hidden; }
+.fig { background: var(--surface-1); padding: 12px 16px; }
+.fig .k { font-size: 12px; color: var(--text-secondary); }
+.fig .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.fig .d { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.charts { padding: 4px 18px 16px; }
+.legend { display: flex; gap: 18px; padding: 0 18px; color: var(--text-secondary); font-size: 13px; flex-wrap: wrap; }
+.legend .sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 6px; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .title { font-size: 12px; color: var(--text-secondary); margin: 12px 0 2px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--line);
+       border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.18);
+       white-space: nowrap; display: none; z-index: 3; font-variant-numeric: tabular-nums; }
+.tip b { font-weight: 650; }
+.tip .sw { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 6px; }
+.note { color: var(--text-secondary); font-size: 13px; padding: 0 18px 14px; }
+.tel { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; background: var(--line); border-radius: 0 0 var(--radius) var(--radius); overflow: hidden; }
+.tel div { background: var(--surface-1); padding: 10px 14px; }
+.tel .k { font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .5px; }
+.tel .v { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cmd { display: flex; gap: 8px; padding: 8px 16px 16px; }
+.cmd input { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface-2);
+             color: var(--text-primary); font: inherit; }
+.reply { color: var(--text-secondary); font-size: 12px; padding: 0 16px 12px; white-space: pre-wrap; }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; padding: 4px 18px 12px; }
+table { border-collapse: collapse; margin: 0 18px 16px; font-size: 12px; font-variant-numeric: tabular-nums; }
+td, th { padding: 3px 12px 3px 0; text-align: right; } th { color: var(--text-secondary); font-weight: 600; }
+.warn { color: var(--text-primary); background: var(--surface-2); border-left: 3px solid var(--warning); padding: 8px 12px; margin: 0 18px 12px; border-radius: 6px; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>lfstweak</h1>
+  <div class="status" id="status"></div>
+  <div class="spacer"></div>
+  <button class="link" id="theme" title="Toggle light/dark">◐ theme</button>
+</header>
+<main>
+  <div class="stack">
+    <section class="panel">
+      <h2>On track</h2>
+      <ul class="carlist" id="ontrack"></ul>
+    </section>
+    <section class="panel">
+      <h2>Saved profiles</h2>
+      <ul class="carlist" id="saved"></ul>
+    </section>
+    <section class="panel">
+      <h2>LFS command</h2>
+      <form class="cmd" id="cmdform"><input id="cmd" placeholder="/sp, /ai, /car XRG, /ready …" autocomplete="off"><button>Send</button></form>
+      <div class="reply" id="reply"></div>
+    </section>
+  </div>
+  <div class="stack" id="detail"></div>
+</main>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = (v, d = 0) => v == null || isNaN(v) ? "–" : Number(v).toLocaleString(undefined, {maximumFractionDigits: d, minimumFractionDigits: d});
+let state = null, selected = localStorage.getItem("lfstweak.sel"), curves = null, editing = {};
+
+async function api(name, body) {
+  const r = await fetch("/api/" + name, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
+  return r.json();
+}
+
+// ------------------------------------------------------------ theme
+$("#theme").onclick = () => {
+  const cur = document.documentElement.dataset.theme ||
+    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+  localStorage.setItem("lfstweak.theme", document.documentElement.dataset.theme);
+  drawCharts();
+};
+if (localStorage.getItem("lfstweak.theme")) document.documentElement.dataset.theme = localStorage.getItem("lfstweak.theme");
+
+// ------------------------------------------------------------ polling
+async function poll() {
+  try { state = await api("state"); render(); } catch (e) { state = null; renderStatus(); }
+  setTimeout(poll, 700);
+}
+async function pollCurves() {
+  if (selected) { try { curves = await api("curves?car=" + encodeURIComponent(selected)); drawCharts(); } catch (e) {} }
+  setTimeout(pollCurves, 2000);
+}
+
+function renderStatus() {
+  const s = state;
+  const item = (ok, label) => `<span><span class="dot ${ok ? "on" : "off"}"></span>${label}</span>`;
+  if (!s) { $("#status").innerHTML = item(false, "daemon not reachable"); return; }
+  const g = s.game;
+  const race = {0: "no race", 1: "racing", 2: "qualifying"}[g.race] ?? "–";
+  $("#status").innerHTML = item(s.lfs, s.lfs ? "LFS " + (g.version || "") : "LFS not running") +
+    item(s.insim, s.insim ? "InSim" : "InSim off") +
+    (g.track ? `<span>${esc(g.track)} · ${race}</span>` : "");
+}
+
+function render() {
+  renderStatus();
+  const s = state;
+  const onTrack = s.cars.filter(c => c.on_track && c.car);
+  const prof = s.profiles;
+  $("#ontrack").innerHTML = onTrack.length ? onTrack.map(c => {
+    const tw = Object.keys(c.tweaks).length;
+    return `<li data-car="${esc(c.car)}" class="${c.car === selected ? "sel" : ""}">
+      <span class="code">${esc(c.car)}</span><span class="who">${c.ai ? esc(c.name) + " (AI)" : "You"}</span>
+      ${tw ? '<span class="tag tweaked">tweaked</span>' : ""}</li>`;
+  }).join("") : `<div class="empty">${s.game.in_game ? "Finding cars…" : "No session. Start one in LFS, or send /sp."}</div>`;
+  const savedCodes = Object.keys(s.models);
+  $("#saved").innerHTML = savedCodes.length ? savedCodes.map(code => {
+    const p = prof[code];
+    const n = p ? Object.keys(p.params).length : 0;
+    return `<li data-car="${esc(code)}" class="${code === selected ? "sel" : ""}"><span class="code">${esc(code)}</span>
+      <span class="who">${n ? n + " change" + (n > 1 ? "s" : "") : "stock"}${p && p.ai ? " · AI too" : ""}</span></li>`;
+  }).join("") : '<div class="empty">Cars you drive appear here.</div>';
+  for (const li of document.querySelectorAll(".carlist li")) li.onclick = () => select(li.dataset.car);
+  if (!selected && onTrack.length) select(onTrack.find(c => !c.ai)?.car || onTrack[0].car, true);
+  renderDetail();
+}
+
+function select(code, quiet) {
+  selected = code; localStorage.setItem("lfstweak.sel", code); curves = null; editing = {};
+  $("#detail").innerHTML = "";
+  if (!quiet) render();
+  api("curves?car=" + encodeURIComponent(code)).then(c => { curves = c; drawCharts(); });
+}
+
+// ------------------------------------------------------------ detail panel
+function renderDetail() {
+  const s = state, code = selected, el = $("#detail");
+  const model = code && s.models[code];
+  if (!model) { el.innerHTML = `<section class="panel"><div class="carhead"><span class="sub">Pick a car on the left.</span></div></section>`; return; }
+  const prof = s.profiles[code] || {params: {}, ai: false};
+  const cars = s.cars.filter(c => c.car === code && c.on_track);
+  const viewed = cars.find(c => c.plid === s.game.view_plid);
+  const bad = cars.some(c => c.bad);
+  if (!el.dataset.built || el.dataset.built !== code) buildDetail(code, model);
+  // values (don't clobber a field being edited)
+  for (const key of s.params) {
+    const sch = model.schema[key], row = $(`.param[data-key="${key}"]`, el);
+    if (!row) continue;
+    const val = prof.params[key] ?? sch.stock;
+    if (!editing[key]) { $("input[type=range]", row).value = val; $(".num input", row).value = Math.round(val); }
+    $("button.link", row).disabled = prof.params[key] == null;
+    $("label", row).classList.toggle("changed", prof.params[key] != null);
+  }
+  $("#ai", el).checked = !!prof.ai;
+  $("#resetall", el).disabled = !Object.keys(prof.params).length;
+  const who = cars.map(c => c.ai ? c.name + " (AI)" : "you").join(", ");
+  $("#carsub", el).textContent = cars.length ? "on track: " + who : "not on track — changes apply next time you drive it";
+  $("#badnote", el).style.display = bad ? "" : "none";
+  // derived figures
+  const si = model.stock_info, ni = model.info;
+  const fig = (k, v, sv, unit, d = 0) => {
+    const diff = v - sv;
+    const dtxt = Math.abs(diff) < 0.05 ? "stock" : (diff > 0 ? "+" : "−") + fmt(Math.abs(diff), d) + " " + unit + " vs stock";
+    return `<div class="fig"><div class="k">${k}</div><div class="v">${fmt(v, d)} <span class="d">${unit}</span></div><div class="d">${dtxt}</div></div>`;
+  };
+  $("#figs", el).innerHTML = fig("Peak torque", ni.peak_torque, si.peak_torque, "Nm") +
+    fig("Peak power", ni.peak_power_kw, si.peak_power_kw, "kW") +
+    fig("Peak power at", ni.peak_power_rpm, si.peak_power_rpm, "rpm") + fig("Weight", ni.mass, si.mass, "kg");
+  // telemetry
+  const t = s.tel, telEl = $("#tel", el);
+  if (viewed && t && t.age < 2) {
+    telEl.innerHTML = [["Gear", t.gear <= 0 ? (t.gear < 0 ? "R" : "N") : t.gear], ["rpm", fmt(t.rpm)], ["km/h", fmt(t.speed)],
+      ["Throttle", fmt(t.throttle * 100) + "%"], ["Torque @ full", fmt(t.torque) + " Nm"]]
+      .map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+    $("#telnote", el).textContent = `Live from ${viewed.ai ? viewed.name + " (AI)" : "your car"}.`;
+  } else {
+    telEl.innerHTML = "";
+    $("#telnote", el).textContent = cars.length ? "Telemetry comes from the car the camera follows, in cockpit or custom view." : "";
+  }
+  $("#viewbtns", el).innerHTML = cars.map(c => `<button data-plid="${c.plid}">Watch ${c.ai ? esc(c.name) : "your car"} in cockpit view</button>`).join("");
+  for (const b of el.querySelectorAll("#viewbtns button")) b.onclick = () => api("view", {plid: +b.dataset.plid});
+}
+
+function buildDetail(code, model) {
+  const el = $("#detail");
+  el.dataset.built = code;
+  el.innerHTML = `
+  <section class="panel">
+    <div class="carhead"><span class="big">${esc(code)}</span><span class="sub" id="carsub"></span></div>
+    <div class="warn" id="badnote" style="display:none">This car's memory doesn't match the known layout, so lfstweak won't touch it.</div>
+    <div class="params">${state.params.map(key => {
+      const s = model.schema[key];
+      return `<div class="param" data-key="${key}">
+        <label>${esc(s.label)}<span class="stockval">stock ${fmt(s.stock)} ${esc(s.unit)}</span></label>
+        <input type="range" min="${s.min}" max="${s.max}" step="${s.step}">
+        <div class="num"><input type="number" min="${Math.round(s.min)}" max="${Math.round(s.max)}" step="${s.step}"><span>${esc(s.unit)}</span></div>
+        <button class="link" title="Back to stock">reset</button></div>`;
+    }).join("")}</div>
+    <div class="row">
+      <label class="toggle"><input type="checkbox" id="ai"> Also apply to AI drivers in this car</label>
+      <div class="spacer"></div>
+      <button id="resetall">Reset all to stock</button>
+    </div>
+    <div class="figs" id="figs"></div>
+  </section>
+  <section class="panel">
+    <h2>Torque and power, measured</h2>
+    <div class="legend" id="legend"></div>
+    <div class="charts"><div class="chart" id="tq"></div><div class="chart" id="pw"></div></div>
+    <div class="note" id="curvenote"></div>
+    <details><summary>Show as table</summary><div id="table"></div></details>
+  </section>
+  <section class="panel">
+    <h2>Live</h2>
+    <div class="note" id="telnote"></div>
+    <div class="row" id="viewbtns" style="padding-top:0"></div>
+    <div class="tel" id="tel"></div>
+  </section>`;
+  for (const row of el.querySelectorAll(".param")) {
+    const key = row.dataset.key, range = $("input[type=range]", row), num = $(".num input", row);
+    const send = debounce(v => api("profile", {car: code, params: {[key]: v}}).finally(() => { editing[key] = false; }), 250);
+    range.oninput = () => { editing[key] = true; num.value = Math.round(range.value); send(+range.value); };
+    num.onchange = () => { editing[key] = true; range.value = num.value; send(+num.value); };
+    num.onfocus = () => { editing[key] = true; };
+    num.onblur = () => setTimeout(() => { editing[key] = false; }, 400);
+    $("button.link", row).onclick = () => api("reset", {car: code, param: key});
+  }
+  $("#ai", el).onchange = e => api("profile", {car: code, ai: e.target.checked});
+  $("#resetall", el).onclick = () => api("reset", {car: code});
+}
+
+function debounce(fn, ms) { let t; return v => { clearTimeout(t); t = setTimeout(() => fn(v), ms); }; }
+
+// ------------------------------------------------------------ charts
+function seriesFromCurves() {
+  if (!curves || !state) return [];
+  const out = [];
+  const c = curves.curves, cur = curves.current;
+  if (c.stock) out.push({name: "Stock", color: "var(--series-1)", pts: c.stock.points});
+  if (cur && cur !== "stock" && c[cur]) out.push({name: "Now", color: "var(--series-2)", pts: c[cur].points});
+  return out;
+}
+
+function drawCharts() {
+  const tq = $("#tq"), pw = $("#pw");
+  if (!tq) return;
+  const series = seriesFromCurves();
+  const cur = curves && curves.current;
+  const note = $("#curvenote");
+  if (!series.length) {
+    tq.innerHTML = pw.innerHTML = ""; $("#legend").innerHTML = ""; $("#table").innerHTML = "";
+    note.textContent = "No measurements yet. Drive this car (or watch it in cockpit view): the curve fills in as the engine sweeps through its rev range.";
+    return;
+  }
+  const hasNow = series.some(s => s.name === "Now");
+  note.textContent = (cur && cur !== "stock" && !hasNow ? "Current tweak: no measurements yet, drive to fill it in. " : "") +
+    "Full-throttle torque from LFS telemetry, measured while driving.";
+  $("#legend").innerHTML = series.length > 1 ? series.map(s => `<span><span class="sw" style="background:${s.color}"></span>${s.name}</span>`).join("") : "";
+  const kw = s => ({...s, pts: s.pts.map(([r, t]) => [r, t * (r + 50) * Math.PI / 30 / 1000])});
+  lineChart(tq, series, {title: "Torque (Nm)", unit: "Nm", h: 230});
+  lineChart(pw, series.map(kw), {title: "Power (kW)", unit: "kW", h: 170});
+  // table
+  const rpms = [...new Set(series.flatMap(s => s.pts.map(p => p[0])))].sort((a, b) => a - b).filter(r => r % 500 === 0);
+  $("#table").innerHTML = `<table><tr><th>rpm</th>${series.map(s => `<th>${s.name} Nm</th><th>${s.name} kW</th>`).join("")}</tr>` +
+    rpms.map(r => `<tr><td>${r}</td>${series.map(s => { const p = s.pts.find(p => p[0] === r);
+      return p ? `<td>${fmt(p[1], 1)}</td><td>${fmt(p[1] * (r + 50) * Math.PI / 30000, 1)}</td>` : "<td>–</td><td>–</td>"; }).join("")}</tr>`).join("") + "</table>";
+}
+
+function niceStep(v) { const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+
+function lineChart(el, series, o) {
+  const W = el.clientWidth || 600, H = o.h, m = {l: 44, r: 56, t: 10, b: 26};
+  const all = series.flatMap(s => s.pts);
+  const xmin = Math.floor(Math.min(...all.map(p => p[0])) / 1000) * 1000;
+  const xmax = Math.ceil((Math.max(...all.map(p => p[0])) + 100) / 1000) * 1000;
+  const ystep = niceStep(Math.max(...all.map(p => p[1])) * 1.05 / 4);
+  const ymax = Math.ceil(Math.max(...all.map(p => p[1])) * 1.05 / ystep) * ystep;
+  const x = v => m.l + (v - xmin) / (xmax - xmin) * (W - m.l - m.r);
+  const y = v => H - m.b - v / ymax * (H - m.t - m.b);
+  const ticks = []; for (let r = xmin; r <= xmax; r += (xmax - xmin) > 6000 ? 2000 : 1000) ticks.push(r);
+  const yt = []; for (let v = 0; v <= ymax + 1e-9; v += ystep) yt.push(v);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title)} by rpm">`;
+  svg += yt.map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/>
+    <text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${fmt(v)}</text>`).join("");
+  svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--axis)"/>`;
+  svg += ticks.map(r => `<text x="${x(r)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${r >= 1000 ? r / 1000 + "k" : r}</text>`).join("");
+  svg += `<text x="${W - m.r}" y="${H - 8}" text-anchor="start" dx="20" font-size="11" fill="var(--text-muted)">rpm</text>`;
+  const ends = [];
+  for (const s of series) {
+    const pts = s.pts.map(p => p[0] + 50).map((r, i) => [r, s.pts[i][1]]);
+    const d = pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + "," + y(p[1]).toFixed(1)).join("");
+    svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const last = pts[pts.length - 1];
+    ends.push({s, y: y(last[1])});
+  }
+  // direct labels at line ends, nudged apart
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+  if (series.length > 1) svg += ends.map(e => `<text x="${x(xmax) + 6}" y="${e.y + 4}" font-size="11" fill="var(--text-primary)">${e.s.name}</text>`).join("");
+  svg += `<line class="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--axis)" stroke-dasharray="3 3" style="display:none"/>`;
+  svg += series.map((s, i) => `<circle class="hd hd${i}" r="4" fill="${s.color}" stroke="var(--surface-1)" stroke-width="2" style="display:none"/>`).join("");
+  svg += `<rect class="hit" x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/></svg>`;
+  el.innerHTML = `<div class="title">${esc(o.title)}</div>${svg}<div class="tip"></div>`;
+  const sv = $("svg", el), tip = $(".tip", el), xh = $(".xh", el), hit = $(".hit", el);
+  hit.onmousemove = ev => {
+    const b = sv.getBoundingClientRect(), px = (ev.clientX - b.left) * W / b.width;
+    const rpm = Math.round((xmin + (px - m.l) / (W - m.l - m.r) * (xmax - xmin) - 50) / 100) * 100;
+    let rows = "", any = false;
+    series.forEach((s, i) => {
+      const p = s.pts.find(p => p[0] === rpm), dot = $(".hd" + i, el);
+      if (p) { any = true; dot.setAttribute("cx", x(rpm + 50)); dot.setAttribute("cy", y(p[1])); dot.style.display = "";
+        rows += `<div><span class="sw" style="background:${s.color}"></span>${s.name}: <b>${fmt(p[1], 1)}</b> ${o.unit}</div>`; }
+      else dot.style.display = "none";
+    });
+    if (!any) { tip.style.display = "none"; xh.style.display = "none"; return; }
+    xh.setAttribute("x1", x(rpm + 50)); xh.setAttribute("x2", x(rpm + 50)); xh.style.display = "";
+    tip.innerHTML = `<div><b>${rpm}–${rpm + 100} rpm</b></div>` + rows;
+    tip.style.display = "block";
+    const tx = (ev.clientX - el.getBoundingClientRect().left) + 14;
+    tip.style.left = Math.min(tx, el.clientWidth - tip.offsetWidth - 4) + "px";
+    tip.style.top = "24px";
+  };
+  hit.onmouseleave = () => { tip.style.display = "none"; xh.style.display = "none"; el.querySelectorAll(".hd").forEach(d => d.style.display = "none"); };
+}
+addEventListener("resize", debounce(drawCharts, 150));
+
+// ------------------------------------------------------------ LFS command box
+$("#cmdform").onsubmit = async e => {
+  e.preventDefault();
+  const text = $("#cmd").value.trim();
+  if (!text) return;
+  const r = await api("say", {text});
+  $("#reply").textContent = r.reply || r.error || "";
+  $("#cmd").value = "";
+};
+
+poll();
+pollCurves();
+</script>
+</body>
+</html>

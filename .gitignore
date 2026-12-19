@@ -3,3 +3,4 @@ __pycache__/
 profiles.json
 curves.json
 *.tmp
+known_cars.json
