@@ -211,6 +211,13 @@ def compute(st, tweaks):
         w[INERTIA] = st[INERTIA] + per_kg * dmass
         w[INERTIA_X100] = st[INERTIA_X100] * w[INERTIA] / st[INERTIA]
     mass = tweaks.get("mass", st[MASS_DISPLAY] + dmass)
+    if "mass" in tweaks and INERTIA in w:
+        # weight changed on top of the engine: assume it's spread like the car's own mass, so this
+        # inertia scales with the physics mass (driver included where the car counts it)
+        drv = driver_kg(st) or 0.0
+        scale = (mass + drv) / (st[MASS_DISPLAY] + dmass + drv)
+        w[INERTIA] *= scale
+        w[INERTIA_X100] *= scale
     w[MASS_DISPLAY] = mass
     for b in MASS_BASE:
         w[b] = mass + (driver_kg(st) or 0.0)
