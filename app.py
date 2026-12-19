@@ -243,15 +243,46 @@ def apply_all(core, reg, m, st):
 
 
 def find_tyre_copy(m, rec):
-    """LFS keeps the car's physics state twice; find the copy of the tyre elements (same bytes,
-    elsewhere on the heap) and return the address difference."""
+    """LFS keeps the car's physics state twice; find the copy of the tyre elements elsewhere on the
+    heap and return the address difference. The copies are one physics step apart while driving, so
+    match approximately: every element's tread thickness and heat within 3%."""
+    import numpy as np
     e = rec["e"]
     a = e + T.TYRE_BLOCKS[0] + 8
-    pat = m.read(a, 48)
-    for h in cmds.find_bytes(m, pat, writable=True):
-        if h != a:
-            return a - h
+    ref = np.frombuffer(m.read(a, T.TYRE_LEN), "<f4").astype(np.float64)
+    x0 = ref[0]
+    for ra, rb, perms, path in m.regions(True):
+        for cs in range(ra, rb, cmds.CHUNK):
+            buf = m.read(cs, min(cmds.CHUNK, rb - cs))
+            if not buf:
+                continue
+            arr = np.frombuffer(buf[:len(buf) // 4 * 4], "<f4")
+            for i in np.nonzero(np.abs(arr - x0) < abs(x0) * 0.03)[0]:
+                h = cs + 4 * int(i)
+                if e - 0x8000 <= h < e + 0x8000 or 4 * i + T.TYRE_LEN > len(buf):
+                    continue  # the car object itself (its other wheels look alike)
+                cand = arr[i:i + T.TYRE_LEN // 4].astype(np.float64)
+                if np.all(np.abs(cand - ref) <= np.abs(ref) * 0.03 + 1e-9):
+                    return a - h
     return None
+
+
+def tyre_copy_ok(m, e, delta):
+    """Only write to a copy that matches the car's tyre state on all four wheels (within 3%) and lies
+    outside the car object: a wrong offset would overwrite unrelated memory."""
+    import numpy as np
+    if delta is None or abs(delta) < 0x8000:
+        return False
+    for blk in T.TYRE_BLOCKS:
+        a = e + blk + 8
+        x = np.frombuffer(m.read(a, T.TYRE_LEN), "<f4").astype(np.float64)
+        b = m.read(a - delta, T.TYRE_LEN)
+        if not b or len(b) < T.TYRE_LEN:
+            return False
+        y = np.frombuffer(b, "<f4").astype(np.float64)
+        if not np.all(np.abs(x - y) <= np.abs(x) * 0.03 + 1e-9):
+            return False
+    return True
 
 
 def hold_tyres(m, rec, want, reg):
@@ -271,10 +302,16 @@ def hold_tyres(m, rec, want, reg):
     if not any(new):
         return
     delta = rec.get("tyre_copy")
-    if delta is None or m.read(e + T.TYRE_BLOCKS[0] + 8 - delta, 48) != m.read(e + T.TYRE_BLOCKS[0] + 8, 48):
+    if delta is not None and abs(delta) < 0x8000:
+        delta = None  # an old wrong match inside the car object
+    if delta is None or not tyre_copy_ok(m, e, delta):
+        if time.time() < rec.get("tyre_retry", 0):
+            return
         delta = rec["tyre_copy"] = find_tyre_copy(m, rec)
         cmds.log_app(f"{rec.get('code')} tyre state copy at offset {delta:#x}" if delta else "tyre state copy not found")
-        if delta is None:
+        if delta is None or not tyre_copy_ok(m, e, delta):
+            rec["tyre_copy"] = None
+            rec["tyre_retry"] = time.time() + 5
             return
     for blk, nb in zip(T.TYRE_BLOCKS, new):
         if nb:
