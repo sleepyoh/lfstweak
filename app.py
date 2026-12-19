@@ -303,17 +303,18 @@ def apply_all(core, reg, m, st):
         # steering lock is only written while set; when the setting goes away, put stock back once
         if T.STEER_LOCK in (rec["applied"] or {}) and T.STEER_LOCK not in values and "steer" in rec["stock"]:
             m.write(e + T.STEER_LOCK, bytes([int(rec["stock"]["steer"])]))
-        hold_tyres(m, rec, want, reg)
-        if want.get("cyl") is not None or want.get("layout") is not None:
+        # engine values first: the tyre-copy and sound searches below scan memory and take seconds,
+        # which used to delay the turbo etc. after every spawn
+        if not (same and all(T.holds_value(m, e, off, v) for off, v in values.items())):
+            T.write(m, e, values)
+            if rec["tweaks"] != want:
+                reg["changed"][rec["code"]] = time.time()
+                cmds.log_app(f"{rec['code']} PLID {rec['plid']} ({'AI' if pl['ai'] else 'you'}): {want or 'stock'}")
+            rec.update(applied=values if want else None, tweaks=want, info=info)
+            write_sound(m, rec, values)
+        elif want.get("cyl") is not None or want.get("layout") is not None:
             write_sound(m, rec, values) if not rec.get("sound") else None
-        if same and all(T.holds_value(m, e, off, v) for off, v in values.items()):
-            continue
-        T.write(m, e, values)
-        write_sound(m, rec, values)
-        if rec["tweaks"] != want:
-            reg["changed"][rec["code"]] = time.time()
-            cmds.log_app(f"{rec['code']} PLID {rec['plid']} ({'AI' if pl['ai'] else 'you'}): {want or 'stock'}")
-        rec.update(applied=values if want else None, tweaks=want, info=info)
+        hold_tyres(m, rec, want, reg)
 
 
 def find_tyre_copy(m, rec, reg=None):
