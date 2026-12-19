@@ -56,7 +56,7 @@ def reg_of(core):
 
 
 def stock_values(st):
-    return {off: st[off] for off in T.F32_OFFSETS}
+    return {off: st[off] for off in T.F32_OFFSETS if off in st}
 
 
 def tweak_key(tw):
@@ -125,6 +125,8 @@ def scan(core, reg, m):
             for off in T.F32_OFFSETS:  # offsets added to the model since this record was made
                 if off not in rec["stock"]:
                     rec["stock"][off] = T.rf32(m, e + off)
+            if "flags" not in rec["stock"] and not rec["applied"]:
+                rec["stock"]["flags"] = T.struct.unpack("<i", m.read(e + T.ENGINE_FLAGS, 4))[0]
             expect = rec.get("applied") or stock_values(rec["stock"])
             if T.matches(m, e, expect):
                 continue
@@ -193,7 +195,16 @@ def apply_all(core, reg, m, st):
             continue
         values, info = T.compute(rec["stock"], want)
         same = rec["applied"] == values if want else rec["applied"] is None
-        if same and all(abs(T.rf32(m, e + off) - v) <= 1e-4 * max(1.0, abs(v)) for off, v in values.items()):
+        for off, v in T.live_holds(rec["stock"], want).items():
+            m.write(e + off, T.pack(v))
+        # turbo switched off (stock turbo removed, or an added turbo taken away): LFS stops updating
+        # the live boost and would keep using its last value, so zero it once
+        was = (rec["applied"] or {}).get(T.ENGINE_FLAGS, ("i32", rec["stock"].get("flags", 0)))
+        now = values.get(T.ENGINE_FLAGS, was)
+        if was[1] & 1 and not now[1] & 1:
+            for off in T.LIVE_BOOST:
+                m.write(e + off, T.pack(0.0))
+        if same and all(T.holds_value(m, e, off, v) for off, v in values.items()):
             continue
         T.write(m, e, values)
         if rec["tweaks"] != want:

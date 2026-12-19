@@ -86,6 +86,15 @@ button.link { border: 0; background: none; color: var(--text-secondary); padding
 button.link:hover { color: var(--text-primary); }
 button:disabled { opacity: .4; cursor: default; }
 .changed { color: var(--text-primary); }
+.param.disabled { opacity: .45; }
+.switch { position: relative; display: inline-block; width: 44px; height: 24px; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.onoff { position: absolute; inset: 0; background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px;
+         cursor: pointer; transition: background .15s; }
+.onoff::before { content: ""; position: absolute; width: 18px; height: 18px; left: 2px; top: 2px; border-radius: 50%;
+                 background: var(--text-secondary); transition: transform .15s, background .15s; }
+.switch input:checked + .onoff { background: var(--accent); border-color: var(--accent); }
+.switch input:checked + .onoff::before { transform: translateX(20px); background: #fff; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 18px 16px; }
 .toggle { display: flex; gap: 8px; align-items: center; color: var(--text-secondary); }
 .figs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line);
@@ -238,6 +247,17 @@ function renderDetail() {
     const sch = model.schema[key], row = $(`.param[data-key="${key}"]`, el);
     if (!row) continue;
     const val = prof.params[key] ?? sch.stock;
+    if (sch.kind === "toggle") {
+      $("input[type=checkbox]", row).checked = !!val;
+      $("button.link", row).disabled = prof.params[key] == null;
+      $("label", row).classList.toggle("changed", prof.params[key] != null);
+      continue;
+    }
+    if (sch.needs) {
+      const dep = prof.params[sch.needs] ?? model.schema[sch.needs]?.stock;
+      row.classList.toggle("disabled", !dep);
+      for (const inp of row.querySelectorAll("input")) inp.disabled = !dep;
+    }
     if (!editing[key]) { $("input[type=range]", row).value = val; $(".num input", row).value = (+val).toFixed(sch.digits || 0); }
     $("button.link", row).disabled = prof.params[key] == null;
     $("label", row).classList.toggle("changed", prof.params[key] != null);
@@ -283,6 +303,11 @@ function buildDetail(code, model) {
     <div class="warn" id="badnote" style="display:none">This car's memory doesn't match the known layout, so lfstweak won't touch it.</div>
     <div class="params">${Object.keys(model.schema).map(key => {
       const s = model.schema[key];
+      if (s.kind === "toggle") return `<div class="param toggle-row" data-key="${key}">
+        <label>${esc(s.label)}<span class="stockval">${s.hint ? esc(s.hint) + " · " : ""}stock ${s.stock ? "on" : "off"}</span></label>
+        <label class="switch"><input type="checkbox"><span class="onoff"></span></label>
+        <div></div>
+        <button class="link" title="Back to stock">reset</button></div>`;
       return `<div class="param" data-key="${key}">
         <label>${esc(s.label)}<span class="stockval">${s.hint ? esc(s.hint) + " · " : ""}stock ${fmt(s.stock, s.digits || 0)} ${esc(s.unit)}</span></label>
         <input type="range" min="${s.min}" max="${s.max}" step="${s.step}">
@@ -309,7 +334,12 @@ function buildDetail(code, model) {
     <div class="row" id="viewbtns" style="padding-top:0"></div>
     <div class="tel" id="tel"></div>
   </section>`;
-  for (const row of el.querySelectorAll(".param")) {
+  for (const row of el.querySelectorAll(".param.toggle-row")) {
+    const key = row.dataset.key, box = $("input[type=checkbox]", row);
+    box.onchange = () => api("profile", {car: code, params: {[key]: box.checked ? 1 : 0}});
+    $("button.link", row).onclick = () => api("reset", {car: code, param: key});
+  }
+  for (const row of el.querySelectorAll(".param:not(.toggle-row)")) {
     const key = row.dataset.key, range = $("input[type=range]", row), num = $(".num input", row);
     const send = debounce(v => api("profile", {car: code, params: {[key]: v}}).finally(() => { editing[key] = false; }), 250);
     const digits = model.schema[key].digits || 0;

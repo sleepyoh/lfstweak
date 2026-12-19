@@ -35,10 +35,16 @@ SUMMARY_RULES = {
 }
 PEAK_TORQUE_X4 = 0x34
 BOOST, PRESSURE = 0x0C, 0x10  # turbo cars: boost target (bar) and 1 + boost; live boost follows BOOST
+ENGINE_FLAGS = -0x14          # i32; bit 0 = turbo (13 on turbo cars, 12 on NA)
+TURBO_CONSTS = (0x54, 0x58)  # turbo-only constants (0 on NA cars); +0x98 is the LIVE turbo speed, never write it
+RB4_TURBO = {0x54: 0.03494, 0x58: 1.853e-6}  # used when an NA car gets a turbo
+LIVE_BOOST = (0x9C, 0xA0, 0xA4)    # live boost (bar); freezes when the turbo is switched off: zero it
+DEFAULT_BOOST = 0.75
+CLUTCH_HEAT = 0x74            # live clutch temperature, 0 = cool, 1 = red (F9 display "CT")
 POWER_SCALED = (0x44, -0x0C, -0x08, 0x5C, 0x64, PEAK_TORQUE_X4)  # x power factor: verified, curve x1.500 at every rpm
 MASS_PARTS = (0x27C, 0x280, 0x298)  # engine mass parts, each x k
 
-F32_OFFSETS = sorted({IDLE, DISP, BOOST, PRESSURE, TORQUE_PER_CC, REV, *SIZE_RULES, *SUMMARY_RULES, PEAK_TORQUE_X4,
+F32_OFFSETS = sorted({IDLE, DISP, BOOST, PRESSURE, *TURBO_CONSTS, TORQUE_PER_CC, REV, *SIZE_RULES, *SUMMARY_RULES, PEAK_TORQUE_X4,
                       *MASS_PARTS, MASS_DISPLAY, *MASS_BASE})
 
 
@@ -50,6 +56,7 @@ def read_stock(m, e):
     st = {off: rf32(m, e + off) for off in F32_OFFSETS}
     b = m.read(e + CYL, 2)
     st["cyl"], st["layout"] = b[0], b[1]
+    st["flags"] = struct.unpack("<i", m.read(e + ENGINE_FLAGS, 4))[0]
     return st
 
 
@@ -76,17 +83,30 @@ PARAMS = {
               "stock": lambda st: 100.0, "min": lambda s: 25, "max": lambda s: 400},
     "revrange": {"label": "Cam (power band)", "hint": "moves peak power to higher or lower rpm", "unit": "%", "step": 1,
                  "stock": lambda st: 100.0, "min": lambda s: 60, "max": lambda s: 180},
-    "boost": {"label": "Turbo boost", "unit": "bar", "step": 0.05, "digits": 2,
-              "stock": lambda st: st[BOOST], "min": lambda s: 0.0, "max": lambda s: 3.0,
-              "available": lambda st: is_turbo(st)},
+    "turbo": {"label": "Turbo", "kind": "toggle", "hint": "fit or remove a turbo",
+              "stock": lambda st: 1.0 if is_turbo(st) else 0.0,
+              "available": lambda st: "flags" in st},
+    "boost": {"label": "Turbo boost", "unit": "bar", "step": 0.05, "digits": 2, "needs": "turbo",
+              "stock": lambda st: st[BOOST] if is_turbo(st) else DEFAULT_BOOST,
+              "min": lambda s: 0.0, "max": lambda s: 3.0,
+              "available": lambda st: is_turbo(st) or "flags" in st},
+    "noclutchheat": {"label": "Clutch never overheats", "kind": "toggle",
+                     "hint": "a hot clutch slips; this keeps it cool", "stock": lambda st: 0.0},
     "mass": {"label": "Weight", "unit": "kg", "step": 5,
              "stock": lambda st: st[MASS_DISPLAY], "min": lambda s: s * 0.3, "max": lambda s: s * 3},
 }
 
 
 def is_turbo(st):
-    """LFS turbo cars carry boost at +0x0C and 1 + boost at +0x10 (XRT 0.85/1.85, RB4 0.75/1.75)."""
+    """Stock turbo car? Engine flags bit 0; older records without flags: boost/pressure pattern
+    (turbo cars carry boost at +0x0C and 1 + boost at +0x10, e.g. XRT 0.85/1.85)."""
+    if "flags" in st:
+        return bool(st["flags"] & 1)
     return st.get(PRESSURE, 1.0) > 1.01 and abs(st[PRESSURE] - 1 - st[BOOST]) < 1e-3
+
+
+def turbo_on(st, tweaks):
+    return bool(tweaks.get("turbo", 1.0 if is_turbo(st) else 0.0))
 
 
 def schema(st):
@@ -95,12 +115,17 @@ def schema(st):
         if "available" in p and not p["available"](st):
             continue
         s = p["stock"](st)
+        if p.get("kind") == "toggle":
+            out[k] = {"label": p["label"], "hint": p.get("hint", ""), "kind": "toggle", "stock": s,
+                      "min": 0.0, "max": 1.0, "step": 1, "unit": "", "digits": 0}
+            continue
         step = p["step"]
         # range ends on whole steps, so sliders land on round values (they step from min)
         lo = math.ceil(p["min"](s) / step - 1e-9) * step
         hi = math.floor(p["max"](s) / step + 1e-9) * step
         out[k] = {"label": p["label"], "hint": p.get("hint", ""), "unit": p["unit"], "step": step, "stock": s,
-                  "min": round(lo, 6), "max": round(hi, 6), "digits": p.get("digits", 0)}
+                  "min": round(lo, 6), "max": round(hi, 6), "digits": p.get("digits", 0),
+                  "needs": p.get("needs")}
     return out
 
 
@@ -132,9 +157,25 @@ def compute(st, tweaks):
     w[MASS_DISPLAY] = mass
     for b in MASS_BASE:
         w[b] = mass + DRIVER_KG
-    if is_turbo(st):
-        b = tweaks.get("boost", st[BOOST])
-        w[BOOST], w[PRESSURE] = b, 1 + b
+    if "flags" in st or is_turbo(st):
+        on = turbo_on(st, tweaks)
+        if on:
+            b = tweaks.get("boost", st[BOOST] if is_turbo(st) else DEFAULT_BOOST)
+            w[BOOST], w[PRESSURE] = b, 1 + b
+            for off in TURBO_CONSTS:
+                w[off] = st.get(off, 0.0) if is_turbo(st) else RB4_TURBO[off]
+        elif is_turbo(st):  # remove the stock turbo: NA-style values
+            w[BOOST], w[PRESSURE] = 1.0, 1.0
+            for off in TURBO_CONSTS:
+                if off in st:
+                    w[off] = st[off]
+        else:  # NA car staying NA: stock values
+            w[BOOST], w[PRESSURE] = st[BOOST], st[PRESSURE]
+            for off in TURBO_CONSTS:
+                if off in st:
+                    w[off] = st[off]
+        if "flags" in st:
+            w[ENGINE_FLAGS] = ("i32", (st["flags"] | 1) if on else (st["flags"] & ~1))
     w[REV] = tweaks.get("rev", st[REV] * RADS_TO_RPM) / RADS_TO_RPM
     w[IDLE] = tweaks.get("idle", st[IDLE] * RADS_TO_RPM) / RADS_TO_RPM
     info = {"peak_torque": w[0x64], "peak_power_kw": w[0x5C] / 1000, "mass": mass,
@@ -142,9 +183,31 @@ def compute(st, tweaks):
     return w, info
 
 
+def pack(v):
+    """Values are f32, or ("i32", n) for integer fields."""
+    return struct.pack("<i", v[1]) if isinstance(v, tuple) else struct.pack("<f", v)
+
+
 def write(m, e, values):
     for off, v in values.items():
-        m.write(e + off, struct.pack("<f", v))
+        m.write(e + off, pack(v))
+
+
+def holds_value(m, e, off, v, tol=1e-4):
+    if isinstance(v, tuple):
+        return struct.unpack("<i", m.read(e + off, 4))[0] == v[1]
+    return abs(rf32(m, e + off) - v) <= tol * max(1.0, abs(v))
+
+
+def live_holds(st, tweaks):
+    """Live state to keep writing every tick (not part of the stock-derived values)."""
+    h = {}
+    if tweaks.get("noclutchheat"):
+        h[CLUTCH_HEAT] = 0.0
+    if is_turbo(st) and not turbo_on(st, tweaks):
+        for off in LIVE_BOOST:  # the turbo simulation stops, its last boost would stay applied
+            h[off] = 0.0
+    return h
 
 
 def matches(m, e, values, tol=1e-4):
@@ -185,6 +248,8 @@ def clean(tweaks, st):
         if key not in sch or v is None:
             continue
         v = min(max(float(v), sch[key]["min"]), sch[key]["max"])
+        if sch[key].get("kind") == "toggle":
+            v = 1.0 if v >= 0.5 else 0.0
         if abs(v - sch[key]["stock"]) > 1e-6 * max(1.0, abs(v)):
             out[key] = v
     return out

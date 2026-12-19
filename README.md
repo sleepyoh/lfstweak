@@ -27,7 +27,9 @@ before/after comparisons.
 | Idle | idle speed | live, parked car |
 | Power | whole torque curve x % (rpm character kept) | curve x exactly % |
 | Cam (power band) | moves peak power to higher or lower rpm, like a cam change | torque peak rpm x r^0.57 measured |
-| Turbo boost | boost pressure, turbo cars only | live boost and engine torque |
+| Turbo | fit a turbo to any car, or remove a stock one | live boost and engine torque (XRT 318 -> 149 Nm off) |
+| Turbo boost | boost pressure, whenever the car has a turbo | live boost and engine torque |
+| Clutch never overheats | keeps the clutch cool (a hot clutch slips: the F9 "CT" bar) | clutch temperature held at 0 |
 | Weight | car mass the physics uses (driver excluded, as LFS shows it) | tyre loads in telemetry |
 
 The torque/power chart is measured from LFS telemetry while you drive (or while the camera is in

@@ -170,3 +170,10 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
 - Per-wheel pairs falling while parked: E-0x13C4/-0x13C0 (+0x540 per wheel): probably brake heat.
 - Wheel-block repeated values ~24000-24700 fall while parked: probably tyre temperatures (F9 shows
   per-tyre inner/middle/outer temps, e.g. 29/29/29 C).
+- **+0x98 is the LIVE turbo speed**, not a constant (XRT 18 at idle, ~12450 at speed). Writing it every
+  tick reset the spool (XRT stuck at 0.2 bar). Turbo constants are only +0x54 and +0x58.
+- Turbo removed from the XRT (flag off, +0x0C/+0x10 = 1/1, live boost zeroed): 318 -> 149 Nm at 4-5k;
+  back on: 322 Nm. Turbo added to the XFG (flag, 0.75 bar, RB4 +0x54/+0x58): 124 -> 185 Nm at 5-6k.
+  After a turbo is switched off LFS stops updating live boost and keeps applying the last value:
+  lfstweak zeroes +0x9C/+0xA0/+0xA4 on every on -> off transition.
+- Clutch heat hold (E+0x74 = 0 every 0.5 s tick) keeps the clutch at ~0.001 under hard driving.
