@@ -29,7 +29,7 @@ after every rebuild. Verified hands-off on all 20 cars (`test_allcars.py`, `test
 
 | Setting | Status |
 |---|---|
-| Cylinders / engine layout (sound) | 17/20 cars; FBM, RAC, RB4 have no sound copy in the known form (page says so) |
+| Cylinders / engine layout (sound) | 17/20 via sound copies; FBM, RAC, RB4 have none, but the user hears the RB4 change anyway (FBM/RAC unconfirmed) |
 | Engine size (+ inertia, engine mass) | exact vs LFS's own builds |
 | Rev limit, idle, power %, cam | verified |
 | Turbo on/off + boost | 20/20, real boost |
@@ -41,7 +41,7 @@ after every rebuild. Verified hands-off on all 20 cars (`test_allcars.py`, `test
 
 ## Known gaps / ideas
 
-1. Engine sound for FBM, RAC, RB4 (different sound structure).
+1. Engine sound for FBM and RAC: check by ear (RB4 confirmed changing without a sound copy).
 2. Peak torque/power boxes are estimates until a setting has been driven (then measured).
 3. "BETA: CRC CHANGED" messages appear when lfstweak writes live state (clutch/tyre holds, only
    when values drift).

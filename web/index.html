@@ -284,8 +284,7 @@ function renderDetail() {
   $("#badnote", el).style.display = bad ? "" : "none";
   const cylRow = $('.param[data-key="cyl"] .stockval', el);
   if (cylRow) {
-    const nosound = cars.some(c => c.sound_found === false);
-    cylRow.textContent = nosound ? "this car's engine sound can't be changed (yet)" : `engine sound · stock ${fmt(model.schema.cyl.stock)}`;
+    cylRow.textContent = `engine sound · stock ${fmt(model.schema.cyl.stock)}`;
   }
   $("#offnote", el).style.display = s.enabled ? "none" : "";
   // figures: measured from telemetry when this exact setting has been driven, otherwise estimated

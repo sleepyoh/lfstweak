@@ -419,8 +419,12 @@ def write_sound(m, rec, values):
     if not rec.get("sound"):
         if cyl == rec["stock"].get("cyl") and lay == rec["stock"].get("layout"):
             return  # nothing to change, don't search
-        if time.time() < rec.get("sound_retry", 0):
+        # some cars (FBM, RAC, RB4) have no separate sound copy: their sound follows the engine
+        # object's own cylinder/layout bytes (user heard the RB4 change). Each search takes ~1 s,
+        # so give up after a few tries instead of searching forever.
+        if time.time() < rec.get("sound_retry", 0) or rec.get("sound_tries", 0) >= 3:
             return
+        rec["sound_tries"] = rec.get("sound_tries", 0) + 1
         rec["sound"] = T.find_sound_copies(m, rec["e"], rec["stock"], cmds.find_bytes)
         if not rec["sound"]:
             rec["sound_retry"] = time.time() + 10
