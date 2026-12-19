@@ -371,12 +371,34 @@ def read_tyres(m, e):
     return out
 
 
-def tyre_targets(cur, fresh, air_c, temp_c=None, nowear=False):
-    """New tyre bytes per wheel, or None for a wheel that's already close enough (each external write
-    shows a 'CRC CHANGED' message, so only write when it matters)."""
+def tyre_calibrate(tyres, air_c):
+    """Per-wheel constant k: temperature (K) = heat / tread / k. Calibrated while all elements are at
+    the air temperature (just after spawn)."""
+    ks = []
+    for b in tyres:
+        f = struct.unpack(f"<{TYRE_LEN // 4}f", b)
+        r = [f[j * 9 + 2 * t + 1] / f[j * 9 + 2 * t] for j in range(TYRE_ELEMS) for t in range(3)]
+        ks.append(sum(r) / len(r) / (air_c + 273.15))
+    return ks
+
+
+def tyre_temps(cur, ks):
+    """Average surface temperature (C) per wheel."""
     out = []
-    ratio = (temp_c + 273.15) / (air_c + 273.15) if temp_c is not None else None
-    for c, f in zip(cur, fresh):
+    for b, k in zip(cur, ks):
+        f = struct.unpack(f"<{TYRE_LEN // 4}f", b)
+        r = [f[j * 9 + 2 * t + 1] / f[j * 9 + 2 * t] / k for j in range(TYRE_ELEMS) for t in range(3)]
+        out.append(sum(r) / len(r) - 273.15)
+    return out
+
+
+def tyre_targets(cur, fresh, ks, temp_c=None, nowear=False):
+    """New tyre bytes per wheel, or None for a wheel that's already close enough (each external write
+    shows a 'CRC CHANGED' message, so only write when it matters). fresh: tyres at calibration time
+    (tread for no-wear, carcass/surface heat ratio)."""
+    out = []
+    tk = temp_c + 273.15 if temp_c is not None else None
+    for c, f, k in zip(cur, fresh, ks):
         cv = list(struct.unpack(f"<{TYRE_LEN // 4}f", c))
         fv = struct.unpack(f"<{TYRE_LEN // 4}f", f)
         new = cv[:]
@@ -386,11 +408,13 @@ def tyre_targets(cur, fresh, air_c, temp_c=None, nowear=False):
                 xi, vi = o + 2 * t, o + 2 * t + 1
                 if nowear:
                     new[xi] = fv[xi]
-                if ratio is not None:
-                    new[vi] = fv[vi] * (new[xi] / fv[xi]) * ratio
-            if ratio is not None:
-                new[o + 6] = fv[o + 6] * ratio
-                new[o + 7] = fv[o + 7] * ratio
+                if tk is not None:
+                    new[vi] = tk * new[xi] * k
+            if tk is not None:  # carcass: same ratio to surface heat as when fresh
+                vmean = sum(new[o + 2 * t + 1] for t in range(3)) / 3
+                fmean = sum(fv[o + 2 * t + 1] for t in range(3)) / 3
+                new[o + 6] = vmean * fv[o + 6] / fmean
+                new[o + 7] = vmean * fv[o + 7] / fmean
         dev = max(abs(a - b) / max(1e-9, abs(b)) for a, b in zip(cv, new))
         out.append(struct.pack(f"<{TYRE_LEN // 4}f", *new) if dev > 0.004 else None)
     return out

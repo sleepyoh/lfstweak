@@ -72,6 +72,7 @@ def tick(core):
     except Exception:
         reg["cars"].clear()
         return
+    reg["_m"] = m
     if not ensure_insim(core, reg, now):
         return
     st = cmds.pump(core)
@@ -202,6 +203,10 @@ def apply_all(core, reg, m, st):
             reg["scan_due"] = time.time()
             rec["plid"] = None
             continue
+        if rec.get("spawn_plid") != rec["plid"]:
+            # a new spawn (new PLID) on this object: recalibrate the tyres
+            rec.update(spawn_plid=rec["plid"], seen=time.time(), tyres_fresh=T.read_tyres(m, e),
+                       air=None, tyre_k=None, tyre_copy=None)
         if pl:
             rec.update(code=pl["car"], ai=pl["ai"], name=pl["name"])
             kn = known_stock(reg, pl["car"])
@@ -297,8 +302,10 @@ def hold_tyres(m, rec, want, reg):
     cur = T.read_tyres(m, e)
     if not cur:
         return
-    air = reg.get("ambient", 25.0)  # fresh tyres start at ambient
-    new = T.tyre_targets(cur, fresh, air, temp, nowear)
+    ks = rec.get("tyre_k") or reg.get("tyre_k_default")
+    if not ks:
+        return  # not calibrated yet (happens 2-20 s after the car spawns, while it's viewed)
+    new = T.tyre_targets(cur, fresh, ks, temp, nowear)
     if not any(new):
         return
     delta = rec.get("tyre_copy")
@@ -370,6 +377,29 @@ def known_stock(reg, code):
     return {(int(o) if o.lstrip("-").isdigit() else o): v for o, v in k.items()} if k else None
 
 
+def capture_air(reg, st, pkts):
+    """Calibrate the viewed car's tyres 2-20 s after its spawn: OutSim tyre air temperature (still the
+    air temperature then) + the tyre heat values give the per-wheel constant."""
+    view = st.get("sta", {}).get("view_plid")
+    rec = next((r for r in reg["cars"].values() if r["plid"] and r["plid"] == view), None)
+    if not rec or rec.get("tyre_k") or not pkts:
+        return
+    age = time.time() - rec["seen"]
+    if not 2 < age < 20 or pkts[-1][0] < rec["seen"] + 1.5:
+        return
+    p = cmds.parse_outsim(pkts[-1][1])
+    m = reg.get("_m")
+    if not (p and p.get("wheels") and m):
+        return
+    tyres = T.read_tyres(m, rec["e"])
+    if not tyres:
+        return
+    air = float(sum(w["air"] for w in p["wheels"])) / 4
+    rec.update(air=air, tyres_fresh=tyres, tyre_k=T.tyre_calibrate(tyres, air))
+    reg["tyre_k_default"] = rec["tyre_k"]
+    cmds.log_app(f"{rec.get('code')} tyres calibrated at {air:.0f} C: k {[round(k) for k in rec['tyre_k']]}")
+
+
 def track_ambient(reg, pkts):
     """Ambient temperature = lowest tyre air temperature OutSim has reported (tyres never get colder
     than the air). Used as the starting temperature of fresh tyres."""
@@ -390,6 +420,7 @@ def record_curves(core, reg, st):
     if pkts:
         reg["outsim_seen"] = pkts[-1][0]
         track_ambient(reg, pkts)
+        capture_air(reg, st, pkts)
     if not rec or not pkts:
         return
     if time.time() - reg["changed"].get(rec["code"], 0) < 1.0:
@@ -559,7 +590,7 @@ def state_json(core):
         "players": [{"plid": p["plid"], "name": insim_text(p["name"]), "car": p["car"], "ai": p["ai"]}
                     for p in st.get("players", {}).values()],
         "cars": cars, "profiles": profiles, "params": list(T.PARAMS), "tel": tel,
-        "enabled": reg["settings"]["enabled"],
+        "enabled": reg["settings"]["enabled"], "ambient": reg.get("ambient"),
         "models": {code: model_json(reg, code, st, profiles)
                    for code in sorted(set(reg["known"]) | set(profiles)) if (st := find_stock(reg, code))},
     }
