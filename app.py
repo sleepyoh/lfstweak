@@ -349,7 +349,8 @@ def hold_tyres(m, rec, want, reg):
     cur = T.read_tyres(m, e)
     if not cur:
         return
-    ks = rec.get("tyre_k") or reg.get("tyre_k_model", {}).get(rec.get("code"))
+    ks = rec.get("tyre_k") or reg.get("tyre_k_model", {}).get(rec.get("code")) \
+        or reg["settings"].get("tyre_k", {}).get(rec.get("code"))
     if not ks:
         return  # not calibrated yet (happens 2-20 s after the car spawns, while it's viewed)
     new = T.tyre_targets(cur, fresh, ks, temp, nowear)
@@ -443,6 +444,13 @@ def capture_air(reg, st, pkts):
     airs_outsim = [w["air"] for w in p["wheels"]]
     if max(airs_outsim) - min(airs_outsim) > 2:
         return  # tyres not evenly cold: keep the model's earlier calibration
+    ambient = reg.get("ambient") or 99
+    if max(airs_outsim) > ambient + 2:
+        return  # evenly warm (e.g. rejoin after driving), not cold: would calibrate wrong
+    prev = reg.setdefault("tyre_k_air", {}).get(rec.get("code"))
+    if prev is not None and max(airs_outsim) > prev + 1 and reg.get("tyre_k_model", {}).get(rec.get("code")):
+        rec["tyre_k"] = reg["tyre_k_model"][rec["code"]]
+        return  # keep the model's calibration from colder tyres
     tyres = T.read_tyres(m, rec["e"])
     if not tyres:
         return
@@ -453,18 +461,24 @@ def capture_air(reg, st, pkts):
     rec.update(air=sum(airs) / 4, tyres_fresh=tyres, tyre_k=ks)
     if rec.get("code"):
         reg.setdefault("tyre_k_model", {})[rec["code"]] = ks
+        reg["tyre_k_air"][rec["code"]] = max(airs_outsim)
+        reg["settings"].setdefault("tyre_k", {})[rec["code"]] = ks  # kept across restarts
+        save_json(SETTINGS, reg["settings"])
     cmds.log_app(f"{rec.get('code')} tyres calibrated at {airs} C: k {[round(k) for k in ks]}")
 
 
 def track_ambient(reg, pkts):
-    """Ambient temperature = lowest tyre air temperature OutSim has reported (tyres never get colder
-    than the air). Used as the starting temperature of fresh tyres."""
-    for t, d in pkts[-20:]:
+    """Ambient temperature = the lowest tyre air temperature (OutSim) seen for at least ~1 s in total
+    (100 packets): tyres never get colder than the air, and single odd readings don't count."""
+    hist = reg.setdefault("air_hist", {})
+    for t, d in pkts:
         p = cmds.parse_outsim(d)
         if p and p.get("wheels"):
             lo = min(w["air"] for w in p["wheels"])
             if 0 < lo < 60:
-                reg["ambient"] = min(reg.get("ambient", 99.0), float(lo))
+                hist[lo] = hist.get(lo, 0) + 1
+    solid = [v for v, c in hist.items() if c >= 100]
+    reg["ambient"] = float(min(solid)) if solid else None
 
 
 def record_curves(core, reg, st):
@@ -609,6 +623,9 @@ def cmd_tyrek(core, args):
         return f"{code} tyre calibration cleared: next cold spawn calibrates"
     ks = [float(a) for a in args[1:5]]
     reg.setdefault("tyre_k_model", {})[code] = ks
+    reg.setdefault("tyre_k_air", {})[code] = reg.get("ambient") or 30.0
+    reg["settings"].setdefault("tyre_k", {})[code] = ks
+    save_json(SETTINGS, reg["settings"])
     for r in reg["cars"].values():
         if r.get("code") == code:
             r["tyre_k"] = ks
