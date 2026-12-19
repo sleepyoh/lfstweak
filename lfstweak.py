@@ -223,7 +223,10 @@ def cmds():
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
-        req = json.loads(self.rfile.readline())
+        line = self.rfile.readline()
+        if not line.strip():
+            return  # a liveness probe (connect and close)
+        req = json.loads(line)
         core = self.server.core
         try:
             argv = req["argv"]
@@ -366,6 +369,16 @@ def notify(msg):
 def start(browser=True):
     """Start the daemon (which launches LFS) detached, then open the tweak UI."""
     url = f"http://127.0.0.1:{HTTP_PORT}/"
+    if daemon_alive() and not find_lfs_pid():
+        # LFS was just closed and the old daemon is about to stop (it waits a few seconds): let it
+        # finish, then start fresh
+        for _ in range(150):
+            time.sleep(0.1)
+            if not daemon_alive():
+                break
+        else:
+            notify("an old lfstweak is still running without LFS; stop it and try again")
+            return 1
     if not daemon_alive():
         if find_lfs_pid():
             notify("LFS is already running. Quit it first: lfstweak has to start LFS itself.")
