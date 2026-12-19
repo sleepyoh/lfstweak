@@ -95,8 +95,12 @@ def schema(st):
         if "available" in p and not p["available"](st):
             continue
         s = p["stock"](st)
-        out[k] = {"label": p["label"], "unit": p["unit"], "step": p["step"], "stock": s,
-                  "min": p["min"](s), "max": p["max"](s), "digits": p.get("digits", 0)}
+        step = p["step"]
+        # range ends on whole steps, so sliders land on round values (they step from min)
+        lo = math.ceil(p["min"](s) / step - 1e-9) * step
+        hi = math.floor(p["max"](s) / step + 1e-9) * step
+        out[k] = {"label": p["label"], "unit": p["unit"], "step": step, "stock": s,
+                  "min": round(lo, 6), "max": round(hi, 6), "digits": p.get("digits", 0)}
     return out
 
 
