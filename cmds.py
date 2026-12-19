@@ -25,7 +25,8 @@ HELP = """commands:
   dump ADDR [LEN] | str TEXT [wide] | bytes HEX
   engines                       find all engine objects
   eng N FIELD VALUE             set a field on engine N (fields: idle rev disp cyl layout)
-  size N CC                     live engine size change for engine N (relative to stock)
+  size N CC                     live engine size for engine N, relative to stock: torque, friction,
+                                rev character, peak summaries and engine mass, like an LFS rebuild
   tel                           latest OutSim telemetry
   curve [SECS]                  torque curve from the last SECS of OutSim (default 60)"""
 
@@ -260,32 +261,87 @@ def engines_table(core):
     return "\n".join(lines)
 
 
-SIZE_FIELDS = {"torque_scale": 0x44, "w1": 0x4C, "w2": 0x50}
+# What LFS changes when it rebuilds an engine with displacement x k: offset from E -> exponent
+# of k. From XFG 1.3 L vs LFS's own 2.6 L build (NOTES.md, session 2026-12-14).
+SIZE_RULES = {
+    -0x0C: 2,          # friction-ish
+    -0x08: 5 / 3,      # friction-ish
+    0x44: 1,           # torque scale (= f14 * disp)
+    0x4C: -1 / 3,      # rev character
+    0x50: -1 / 3,      # rev character
+    0x6C: 5 / 3,
+}
+# Summary fields (peak power/torque and their rpm). LFS computes these from the curve; we
+# only have one data point (k = 2), so these are power-law fits to it, not exact for other k.
+SUMMARY_RULES = {
+    0x5C: math.log2(126595 / 85603),   # peak power W
+    0x60: math.log2(562.9 / 736.3),    # peak power rad/s
+    0x64: math.log2(249.61 / 129.66),  # peak torque Nm
+    0x68: math.log2(435.2 / 569.4),    # peak torque rad/s
+}
+PEAK_TORQUE_X4 = 0x34  # = 4 x peak torque (XFG and FZ50 both)
+# Engine mass parts in the car object (static), each x k; the total gets the sum of the deltas.
+MASS_PARTS = (0x27C, 0x280, 0x298)
+MASS_TOTAL = 0x29C
+SIZE_OFFSETS = (*SIZE_RULES, *SUMMARY_RULES, PEAK_TORQUE_X4, *MASS_PARTS, MASS_TOTAL)
+
+
+def rf32(m, addr):
+    return struct.unpack("<f", m.read(addr, 4))[0]
+
+
+def wf32(m, addr, v):
+    m.write(addr, to_bytes("f32", float(v)))
 
 
 def originals(core, m, e):
-    """Stock values of an engine object, captured the first time we touch it."""
+    """Stock values of an engine object, captured the first time we touch it, and again
+    if LFS rebuilt it in place (displacement no longer what we last left there)."""
     orig = core.state.setdefault("orig", {})
-    if e not in orig:
-        orig[e] = {name: read_field(m, e, name) for name in ENGINE_FIELDS}
-        for name, off in SIZE_FIELDS.items():
-            orig[e][name] = struct.unpack("<f", m.read(e + off, 4))[0]
-    return orig[e]
+    o = orig.get(e)
+    if o is not None and abs(rf32(m, e + 0x04) - o.get("written", o["disp"])) > 0.01:
+        o = None
+    if o is None:
+        o = {name: read_field(m, e, name) for name in ENGINE_FIELDS}
+        o["raw"] = {off: rf32(m, e + off) for off in SIZE_OFFSETS}
+        orig[e] = o
+    return o
+
+
+def check_size_sig(m, e, o):
+    """Refuse to write unless the stock values look like an engine + car object as we know it."""
+    r = o["raw"]
+    ok = (abs(r[PEAK_TORQUE_X4] - 4 * r[0x64]) < 0.01 * r[0x64]        # +0x34 = 4 x peak torque
+          and abs(r[0x44] - o["inertia"] * o["disp"]) < 0.01 * r[0x44]  # torque scale = +0x18 x disp
+          and 0 < r[0x60] < 3000 and 0 < r[0x68] < 3000
+          and all(0 < r[p] < r[MASS_TOTAL] for p in MASS_PARTS)
+          and 100 < r[MASS_TOTAL] < 5000)
+    if not ok:
+        raise ValueError(f"engine at {e:08x} doesn't match the known layout; not writing")
 
 
 def set_size(core, idx, new_disp):
-    """Emulate LFS rebuilding the engine with a different displacement:
-    torque scale ~ disp, rev character ~ disp^(-1/3) (derived from XFG 1.3 vs 2.6 L)."""
+    """Emulate LFS rebuilding the engine with a different displacement (see SIZE_RULES)."""
     m = core.attach()
     engs = core.state.get("engines") or find_engines(m)
     e = engs[idx]
     o = originals(core, m, e)
+    check_size_sig(m, e, o)
+    r = o["raw"]
     k = float(new_disp) / o["disp"]
-    m.write(e + SIZE_FIELDS["torque_scale"], to_bytes("f32", o["torque_scale"] * k))
-    m.write(e + SIZE_FIELDS["w1"], to_bytes("f32", o["w1"] * k ** (-1 / 3)))
-    m.write(e + SIZE_FIELDS["w2"], to_bytes("f32", o["w2"] * k ** (-1 / 3)))
-    m.write(e + ENGINE_FIELDS["disp"][0], to_bytes("f32", float(new_disp)))
-    return f"engine {idx}: {o['disp']:.0f} -> {float(new_disp):.0f} cc (x{k:.3f})"
+    for off, p in {**SIZE_RULES, **SUMMARY_RULES}.items():
+        wf32(m, e + off, r[off] * k ** p)
+    wf32(m, e + PEAK_TORQUE_X4, 4 * r[0x64] * k ** SUMMARY_RULES[0x64])
+    dmass = sum(r[p] * (k - 1) for p in MASS_PARTS)
+    for p in MASS_PARTS:
+        wf32(m, e + p, r[p] * k)
+    wf32(m, e + MASS_TOTAL, r[MASS_TOTAL] + dmass)
+    wf32(m, e + ENGINE_FIELDS["disp"][0], new_disp)
+    o["written"] = float(np.float32(new_disp))
+    return (f"engine {idx}: {o['disp']:.0f} -> {float(new_disp):.0f} cc (x{k:.3f})\n"
+            f"  est. peak {r[0x64] * k ** SUMMARY_RULES[0x64]:.1f} Nm, "
+            f"{r[0x5C] * k ** SUMMARY_RULES[0x5C] / 1000:.1f} kW; "
+            f"mass {r[MASS_TOTAL]:.1f} -> {r[MASS_TOTAL] + dmass:.1f} kg")
 
 
 def set_engine(core, idx, name, value):

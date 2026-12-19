@@ -29,7 +29,7 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 | OutSim telemetry + torque curve (`curve`) | done |
 | Find engine objects (`engines`) | done |
 | Rev limit, live | done, verified on track |
-| Engine size, live, any car (`size`) | works; matches LFS's own rebuild exactly once all scaling fields are applied, but `size` doesn't apply them all yet (see next steps) |
+| Engine size, live, any car (`size`) | applies the full rule + engine mass; reproduces LFS's 2.6 L XFG rebuild on every field (offline test). Not yet re-checked on track. Peak summaries are a fit to one data point |
 | Engine size via definition block (demo cars) | done, verified |
 | Car weight | field found (total + parts), live effect not verified |
 | Clutch capacity | not found; needed so big engines don't slip |
@@ -39,9 +39,10 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 
 ## Next steps
 
-1. **Finish `size`:** it scales only +0x44/+0x4C/+0x50 today. Add the rest of the verified rule
-   (E-0x0C ×k², E-0x08 ×k^5/3, E+0x6C ×k^5/3, E+0x34 = 4 × peak torque), update the summary
-   fields (peak power/torque), and scale the engine mass parts (E+0x27C/0x280/0x298 ×k, total).
+1. **Check `size` on track + a second data point:** `size` now applies the whole rule and refuses
+   to write if the stock values don't match the known layout. Drive a `curve` with e.g. XFG at
+   1.95 L live, then let LFS build 1.95 L itself (definition block, reload) and compare all fields:
+   the peak power/torque summaries (+0x5C..+0x68, +0x34) are power-law fits to the k = 2 case only.
 2. **Verify live weight:** set total mass, do a 3rd-gear pull, compare acceleration against torque
    at the same rpm (OutSim gives both).
 3. **Find clutch capacity:** XFG holds 250 Nm and slips at 288 Nm. Bracket it with live
