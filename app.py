@@ -169,13 +169,20 @@ def apply_all(core, reg, m, st):
     players = st.get("players", {})
     for e, rec in reg["cars"].items():
         pl = players.get(rec["plid"]) if rec["plid"] else None
+        if not pl or rec["bad"]:
+            continue
+        # Never write unless this is still the object we know: LFS can rebuild a car (even as another
+        # model) at the same address, and then our stock values are wrong for it. Rescan first.
+        expect = rec["applied"] or stock_values(rec["stock"])
+        if (rec.get("code") and rec["code"] != pl["car"]) or not T.matches(m, e, expect):
+            reg["scan_due"] = time.time()
+            rec["plid"] = None
+            continue
         if pl:
             rec.update(code=pl["car"], ai=pl["ai"], name=pl["name"])
             if not rec["bad"] and len(reg["known"].get(pl["car"], {})) != len(rec["stock"]):
                 reg["known"][pl["car"]] = {str(k): v for k, v in rec["stock"].items()}
                 save_json(KNOWN, reg["known"])
-        if not pl or rec["bad"]:
-            continue
         want = T.clean(wanted(rec, pl, profiles), rec["stock"])
         if not want and rec["applied"] is None:
             continue
