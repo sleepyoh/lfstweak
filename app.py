@@ -125,7 +125,7 @@ def garage_lock(reg, m):
     prof = reg.get("profiles", {}).get(code, {}) if code else {}
     params = prof.get("params", {})
     if reg["settings"]["enabled"] and params.get("steeron") and params.get("steer"):
-        want = max(10, min(90, int(params["steer"])))
+        want = max(10, min(60, int(params["steer"])))  # LFS caps the lock at 60 anyway
     addr = reg.get("garage_fn")
     if addr is None:
         if reg.get("garage_searched"):

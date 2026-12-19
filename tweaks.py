@@ -138,7 +138,7 @@ PARAMS = {
                 "hint": "raise the max lock you can pick in the garage; off = LFS limits", "stock": lambda st: 0.0},
     "steer": {"label": "Max steering lock", "needs": "steeron", "unit": "°", "step": 1,
               "hint": "the garage steering page goes up to this; pick your lock there",
-              "stock": lambda st: 45.0, "min": lambda s: 10, "max": lambda s: 90,
+              "stock": lambda st: 45.0, "min": lambda s: 10, "max": lambda s: 60,  # LFS caps the lock at 60
               "unknown": lambda st: True},
     "mass": {"label": "Weight", "unit": "kg", "step": 5,
              "stock": lambda st: st[MASS_DISPLAY], "min": lambda s: s * 0.3, "max": lambda s: s * 3},
