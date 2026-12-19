@@ -220,3 +220,8 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   anything with the engine signature (f32 0.0002) in front.
 - Steering garage maximum: not stored as 45 (u8/f32/rad) in the XRG car object or its demo
   definition block. Calculated or in a global table.
+- Garage steering slider: LFS.exe .data 0x7ADAEAA8.. (this session) holds the garage slider
+  descriptor i32 [min 10, max 30 (XFG) / 45 (FZ50, XRG), 110, 0]. LFS recomputes it from the selected
+  car every frame (writing 60 is reset at once). The per-car source isn't a byte or float that changes
+  between cars (each car keeps its own value); not found. Garage ranges from the user: XFG 10-30,
+  FZ50 10-45, XRG 10-45.
