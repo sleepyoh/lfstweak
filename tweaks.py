@@ -74,6 +74,8 @@ PARAMS = {
              "stock": lambda st: st[IDLE] * RADS_TO_RPM, "min": lambda s: 400, "max": lambda s: 3000},
     "power": {"label": "Power", "unit": "%", "step": 1,
               "stock": lambda st: 100.0, "min": lambda s: 25, "max": lambda s: 400},
+    "revrange": {"label": "Rev range", "unit": "%", "step": 1,
+                 "stock": lambda st: 100.0, "min": lambda s: 60, "max": lambda s: 180},
     "boost": {"label": "Turbo boost", "unit": "bar", "step": 0.05, "digits": 2,
               "stock": lambda st: st[BOOST], "min": lambda s: 0.0, "max": lambda s: 3.0,
               "available": lambda st: is_turbo(st)},
@@ -105,6 +107,14 @@ def compute(st, tweaks):
     for off, p in {**SIZE_RULES, **SUMMARY_RULES}.items():
         w[off] = st[off] * k ** p
     w[PEAK_TORQUE_X4] = st[PEAK_TORQUE_X4] * k ** SUMMARY_RULES[0x64]  # stays 4 x peak torque
+    # rev range %: the rev-character terms x r move the power band like a cam change. Measured on
+    # the XFG at r = 1.25: torque peak rpm x1.136 (= r^0.57), peak torque x0.921 (= r^-0.37);
+    # the peak summaries use those exponents (estimates).
+    rr = tweaks.get("revrange", 100.0) / 100
+    w[0x4C] *= rr
+    w[0x50] *= rr
+    for off, p in {0x60: 0.57, 0x68: 0.57, 0x64: -0.37, PEAK_TORQUE_X4: -0.37, 0x5C: 0.2}.items():
+        w[off] *= rr ** p
     # power %: the whole torque curve x p (torque scale and both friction terms), rpm character kept
     pw = tweaks.get("power", 100.0) / 100
     for off in POWER_SCALED:
