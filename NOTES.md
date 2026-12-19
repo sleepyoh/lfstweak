@@ -177,3 +177,12 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   After a turbo is switched off LFS stops updating live boost and keeps applying the last value:
   lfstweak zeroes +0x9C/+0xA0/+0xA4 on every on -> off transition.
 - Clutch heat hold (E+0x74 = 0 every 0.5 s tick) keeps the clutch at ~0.001 under hard driving.
+- **Steering lock** (not solved): XFG lock 30 deg = OutSim InputSteer 0.5236 rad at full input
+  (wheels 28.2/32.4 deg, Ackermann). E+0xE0 = 30 is a copy (no effect live or on respawn). A setup
+  block in .set file layout (SRSETT, 132 bytes: +0x10 brake strength f32, +0x18 steer lock u8,
+  +0x19 parallel steer, +0x38/+0x60 springs) found in memory (XFG: 0x05F3F8EC this session); editing
+  its lock byte did nothing for the AI car, even after a respawn. AI cars may use their own lock:
+  needs a test with the player's car and real steering input.
+- Tyre temperatures (not solved): F9 shows inner/middle/outer per tyre. Not found as f32 C, f32 K
+  or f64 C among changing values; a block of temperature-like arrays around 0x18BE6000 (stride 0x60)
+  is a copy/history (writing 90 there changed nothing).
