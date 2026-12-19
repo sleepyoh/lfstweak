@@ -302,7 +302,7 @@ def hold_tyres(m, rec, want, reg):
     cur = T.read_tyres(m, e)
     if not cur:
         return
-    ks = rec.get("tyre_k") or reg.get("tyre_k_default")
+    ks = rec.get("tyre_k") or reg.get("tyre_k_model", {}).get(rec.get("code"))
     if not ks:
         return  # not calibrated yet (happens 2-20 s after the car spawns, while it's viewed)
     new = T.tyre_targets(cur, fresh, ks, temp, nowear)
@@ -378,8 +378,10 @@ def known_stock(reg, code):
 
 
 def capture_air(reg, st, pkts):
-    """Calibrate the viewed car's tyres 2-20 s after its spawn: OutSim tyre air temperature (still the
-    air temperature then) + the tyre heat values give the per-wheel constant."""
+    """Calibrate the viewed car's tyres 2-20 s after its spawn, but only with a cold, even set (all
+    four OutSim tyre air temperatures within 2 C): each wheel's heat values against its own air
+    temperature. The result is kept per car model and reused when a spawn can't be calibrated (e.g.
+    warm tyres after a pit stop)."""
     view = st.get("sta", {}).get("view_plid")
     rec = next((r for r in reg["cars"].values() if r["plid"] and r["plid"] == view), None)
     if not rec or rec.get("tyre_k") or not pkts:
@@ -391,13 +393,20 @@ def capture_air(reg, st, pkts):
     m = reg.get("_m")
     if not (p and p.get("wheels") and m):
         return
+    airs_outsim = [w["air"] for w in p["wheels"]]
+    if max(airs_outsim) - min(airs_outsim) > 2:
+        return  # tyres not evenly cold: keep the model's earlier calibration
     tyres = T.read_tyres(m, rec["e"])
     if not tyres:
         return
-    air = float(sum(w["air"] for w in p["wheels"])) / 4
-    rec.update(air=air, tyres_fresh=tyres, tyre_k=T.tyre_calibrate(tyres, air))
-    reg["tyre_k_default"] = rec["tyre_k"]
-    cmds.log_app(f"{rec.get('code')} tyres calibrated at {air:.0f} C: k {[round(k) for k in rec['tyre_k']]}")
+    airs = [0.0] * 4
+    for i, b in enumerate(T.OUTSIM_TO_BLOCKS):
+        airs[b] = float(airs_outsim[i])
+    ks = T.tyre_calibrate(tyres, airs)
+    rec.update(air=sum(airs) / 4, tyres_fresh=tyres, tyre_k=ks)
+    if rec.get("code"):
+        reg.setdefault("tyre_k_model", {})[rec["code"]] = ks
+    cmds.log_app(f"{rec.get('code')} tyres calibrated at {airs} C: k {[round(k) for k in ks]}")
 
 
 def track_ambient(reg, pkts):
@@ -541,7 +550,25 @@ def cmd_tweaks(core, args):
     return "tweaks " + ("on" if reg["settings"]["enabled"] else "off (all cars stock)")
 
 
-APP_CMDS = {"tweaks": cmd_tweaks, "cars": cmd_cars, "set": cmd_set, "reset": cmd_reset, "profiles": cmd_profiles,
+def cmd_tyrek(core, args):
+    """tyrek CAR k_fl k_fr k_rl k_rr: set a model's tyre calibration (and use it on its cars now)."""
+    reg = reg_of(core)
+    code = args[0].upper()
+    if len(args) > 1 and args[1] == "clear":
+        reg.setdefault("tyre_k_model", {}).pop(code, None)
+        for r in reg["cars"].values():
+            if r.get("code") == code:
+                r["tyre_k"] = None
+        return f"{code} tyre calibration cleared: next cold spawn calibrates"
+    ks = [float(a) for a in args[1:5]]
+    reg.setdefault("tyre_k_model", {})[code] = ks
+    for r in reg["cars"].values():
+        if r.get("code") == code:
+            r["tyre_k"] = ks
+    return f"{code} tyre calibration {ks}"
+
+
+APP_CMDS = {"tyrek": cmd_tyrek, "tweaks": cmd_tweaks, "cars": cmd_cars, "set": cmd_set, "reset": cmd_reset, "profiles": cmd_profiles,
             "size": cmd_size, "manual": cmd_manual}
 
 

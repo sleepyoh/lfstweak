@@ -371,15 +371,20 @@ def read_tyres(m, e):
     return out
 
 
-def tyre_calibrate(tyres, air_c):
-    """Per-wheel constant k: temperature (K) = heat / tread / k. Calibrated while all elements are at
-    the air temperature (just after spawn)."""
+def tyre_calibrate(tyres, airs_c):
+    """Per-wheel constant k: temperature (K) = heat / tread / k. Calibrated while each tyre is at its
+    (OutSim) air temperature: only call with a cold, even set of tyres. airs_c in TYRE_BLOCKS order."""
     ks = []
-    for b in tyres:
+    for b, air in zip(tyres, airs_c):
         f = struct.unpack(f"<{TYRE_LEN // 4}f", b)
         r = [f[j * 9 + 2 * t + 1] / f[j * 9 + 2 * t] for j in range(TYRE_ELEMS) for t in range(3)]
-        ks.append(sum(r) / len(r) / (air_c + 273.15))
+        ks.append(sum(r) / len(r) / (air + 273.15))
     return ks
+
+
+# OutSim wheel order is rear left, rear right, front left, front right; TYRE_BLOCKS are front left,
+# front right, rear left, rear right (blocks 2/3 got hot in the burnout test)
+OUTSIM_TO_BLOCKS = (2, 3, 0, 1)
 
 
 def tyre_temps(cur, ks):
