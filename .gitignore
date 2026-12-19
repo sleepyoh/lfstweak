@@ -4,3 +4,4 @@ profiles.json
 curves.json
 *.tmp
 known_cars.json
+daemon.out

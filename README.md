@@ -5,27 +5,49 @@ Work in progress: see PLAN.md for status and next steps, NOTES.md for what's kno
 
 ## Use
 
-Quit LFS first, then start the daemon. It launches LFS itself (Linux only lets a program edit
-the memory of processes it started):
+Quit LFS first (lfstweak has to start LFS itself: Linux only lets a program edit the memory of
+processes it started). Then pick **lfstweak** in the app menu, or run:
 
-    python3 lfstweak.py daemon
+    python3 lfstweak.py start
 
-Then, from another terminal:
+It starts LFS (with InSim), and opens the tweak page at http://127.0.0.1:8099/. Quitting LFS
+stops lfstweak too.
 
-    python3 lfstweak.py status          # is LFS attached?
-    python3 lfstweak.py engines         # list engine objects of loaded cars
-    python3 lfstweak.py eng 0 rev 9500  # rev limit of engine 0, live
-    python3 lfstweak.py size 0 2600     # engine size of engine 0, live
-    python3 lfstweak.py curve 60        # torque curve from the last 60 s of driving
-    python3 lfstweak.py help            # everything else (memory scanner, dump, search)
+On the page: pick a car on the left (cars on track, or saved profiles), move the sliders. Changes
+apply live and are saved per car model (`profiles.json`); they're re-applied automatically
+whenever LFS rebuilds the car (new race, rejoining, restarting LFS). By default a profile only
+affects your own car; tick "Also apply to AI drivers" to give AI cars of that model the same tweaks.
 
-`curve` and `tel` need OutSim enabled in LFS `cfg.txt`: `OutSim Mode 1`, `OutSim Port 30001`,
+| Setting | What it does | Verified |
+|---|---|---|
+| Engine size | everything LFS changes when it builds a bigger/smaller engine: torque, friction, rev character, engine mass | fields exact vs LFS's own build, torque curve within 0.1% |
+| Rev limit | where the limiter cuts in | on track |
+| Idle | idle speed | live, parked car |
+| Power | whole torque curve x % (rpm character kept) | curve x exactly % |
+| Turbo boost | boost pressure, turbo cars only | live boost and engine torque |
+| Weight | car mass the physics uses (driver excluded, as LFS shows it) | tyre loads in telemetry |
+
+The torque/power chart is measured from LFS telemetry while you drive (or while the camera is in
+cockpit view on another car), so stock and tweaked curves fill in as the engine sweeps the rev range.
+
+Command line (daemon running):
+
+    python3 lfstweak.py cars                # cars found, who drives them, tweaks in effect
+    python3 lfstweak.py set XFG size 2600   # same as the slider (saved in the profile)
+    python3 lfstweak.py reset XFG           # back to stock
+    python3 lfstweak.py help                # everything else (scanner, InSim, telemetry)
+
+`curve`, `mass` and the chart need OutSim on in LFS `cfg.txt`: `OutSim Mode 1`, `OutSim Port 30001`,
 `OutSim Opts 1ff`.
 
 ## Files
 
-- `lfstweak.py`: daemon core (launch, memory access, OutSim listener, freezing) and CLI client
-- `cmds.py`: all commands; reloaded automatically when it changes, no LFS restart needed
+- `lfstweak.py`: daemon core (launch, memory access, OutSim, InSim link, web server) and CLI client
+- `app.py`: car registry, profiles, the tick loop, web API (hot-reloaded)
+- `tweaks.py`: the tweak model: offsets and how each setting is computed from stock (hot-reloaded)
+- `cmds.py`: low-level commands: scanner, telemetry, InSim commands (hot-reloaded)
+- `web/index.html`: the tweak page
+- `harness.py`: hands-off test helpers (AI driver races via InSim)
 - `lt.py`: helpers for scripting against the daemon
 - `insim.py`: InSim protocol (packets for chat commands, camera, AI control and info)
 - `compare.py`: print the demo cars' definition blocks side by side

@@ -7,7 +7,8 @@ unix socket. This file is the long-lived core (process, memory access,
 telemetry, InSim link, freezing). All commands live in cmds.py (InSim protocol in
 insim.py); both are reloaded whenever they change, so they can be developed without restarting LFS.
 
-  lfstweak.py daemon [--no-launch]   launch LFS via blacksail and serve
+  lfstweak.py start [--no-browser]   start everything in the background and open the tweak UI
+  lfstweak.py daemon [--no-launch]   launch LFS via blacksail and serve (foreground)
   lfstweak.py <command> ...          send a command to the daemon (see 'help')
 """
 import collections
@@ -290,6 +291,23 @@ def ticker(core):
                 core._last_tick_err = msg
 
 
+def lfs_watcher(core, srv):
+    """Stop the daemon once the LFS it launched has gone (quitting LFS quits lfstweak)."""
+    seen = False
+    gone_since = None
+    while True:
+        time.sleep(2)
+        pid = find_lfs_pid()
+        if pid:
+            seen, gone_since = True, None
+        elif seen:
+            gone_since = gone_since or time.time()
+            if time.time() - gone_since > 6:
+                log("LFS has exited; stopping")
+                srv.shutdown()
+                return
+
+
 def daemon(no_launch):
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER: LFS stays our descendant
@@ -319,12 +337,53 @@ def daemon(no_launch):
     web.core = core
     threading.Thread(target=web.serve_forever, daemon=True).start()
     threading.Thread(target=ticker, args=(core,), daemon=True).start()
+    if not no_launch:
+        threading.Thread(target=lfs_watcher, args=(core, srv), daemon=True).start()
     log("serving on", SOCK)
     print("lfstweak daemon serving on", SOCK, "- tweak UI at", f"http://127.0.0.1:{HTTP_PORT}/", flush=True)
     try:
         srv.serve_forever()
     finally:
         os.unlink(SOCK)
+
+
+def daemon_alive():
+    try:
+        socket.socket(socket.AF_UNIX).connect(SOCK)
+        return True
+    except OSError:
+        return False
+
+
+def notify(msg):
+    print(msg)
+    try:
+        subprocess.run(["notify-send", "lfstweak", msg], timeout=5)
+    except Exception:
+        pass
+
+
+def start(browser=True):
+    """Start the daemon (which launches LFS) detached, then open the tweak UI."""
+    url = f"http://127.0.0.1:{HTTP_PORT}/"
+    if not daemon_alive():
+        if find_lfs_pid():
+            notify("LFS is already running. Quit it first: lfstweak has to start LFS itself.")
+            return 1
+        out = open(os.path.join(HERE, "daemon.out"), "ab")
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "daemon"], stdout=out, stderr=out,
+                         stdin=subprocess.DEVNULL, start_new_session=True, cwd=HERE)
+        for _ in range(100):
+            time.sleep(0.1)
+            if daemon_alive():
+                break
+        else:
+            notify("lfstweak daemon did not start; see daemon.out")
+            return 1
+    if browser:
+        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print("tweak UI:", url)
+    return 0
 
 
 def client(argv):
@@ -342,5 +401,7 @@ def client(argv):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["daemon"]:
         daemon("--no-launch" in sys.argv)
+    elif sys.argv[1:2] == ["start"]:
+        sys.exit(start(browser="--no-browser" not in sys.argv))
     else:
         sys.exit(client(sys.argv[1:]))
