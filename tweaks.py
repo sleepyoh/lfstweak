@@ -43,6 +43,13 @@ DEFAULT_BOOST = 0.75
 SETUP = -0x1AE8               # the car's live setup (same layout as a .set file, 132 bytes)
 STEER_LOCK = SETUP + 0x18     # u8 degrees, read live by the steering (garage max is per car; 90 works)
 SETUP_BRAKE = SETUP + 0x10    # f32 brake strength (layout check)
+# Tyres: per wheel 16 elements of 36 bytes from block + 8: [x, v] x 3 (inner/middle/outer), c0, c1
+# x = tread thickness (m), v = surface heat, c = carcass heat; temperature ~ v / x / const.
+# LFS keeps the physics state twice (car object + a copy elsewhere): both must be written.
+TYRE_BLOCKS = (-0x1720, -0x11E0, -0xCA0, -0x760)
+TYRE_ELEMS, TYRE_ELEM = 16, 36
+TYRE_LEN = TYRE_ELEMS * TYRE_ELEM
+AIR_TEMP = -0x1B74                # f32 deg C (weather); tyres start at this temperature
 CLUTCH_CAP = 0x6C            # clutch torque capacity (x displacement^(5/3) in LFS's own builds); verified on track
 CLUTCH_COOL_ABOVE = 0.25     # reset clutch temperature only above this (each external write = "CRC CHANGED")
 CLUTCH_HEAT = 0x74            # live clutch temperature, 0 = cool, 1 = red (F9 display "CT")
@@ -106,6 +113,11 @@ PARAMS = {
                  "stock": lambda st: 100.0, "min": lambda s: 60, "max": lambda s: 180},
     "clutch": {"label": "Clutch strength", "hint": "torque the clutch holds before slipping; raise it for big power", "unit": "%", "step": 5,
                "stock": lambda st: 100.0, "min": lambda s: 50, "max": lambda s: 1000},
+    "tyrehold": {"label": "Hold tyre temperature", "kind": "toggle",
+                 "hint": "keep all four tyres at the temperature below", "stock": lambda st: 0.0},
+    "tyretemp": {"label": "Tyre temperature", "unit": "°C", "step": 1, "needs": "tyrehold",
+                 "stock": lambda st: 80.0, "min": lambda s: 10, "max": lambda s: 200},
+    "nowear": {"label": "No tyre wear", "kind": "toggle", "hint": "tread never wears down", "stock": lambda st: 0.0},
     "steer": {"label": "Steering lock", "hint": "max steering angle, beyond the garage limit", "unit": "°", "step": 1,
               "stock": lambda st: float(st.get("steer", 30)), "min": lambda s: 5, "max": lambda s: 90,
               "unknown": lambda st: "steer" not in st},
@@ -343,3 +355,43 @@ def same_model(a, b):
         return all(abs(a[o] - b[o]) <= 1e-3 * max(1.0, abs(b[o])) for o in (DISP, TORQUE_PER_CC, REV))
     except KeyError:
         return True
+
+
+# ---------------------------------------------------------------- tyre state
+def read_tyres(m, e):
+    """Raw tyre element bytes per wheel (4 x TYRE_LEN), or None if they don't look like tyres."""
+    out = []
+    for blk in TYRE_BLOCKS:
+        b = m.read(e + blk + 8, TYRE_LEN)
+        if not b or len(b) < TYRE_LEN:
+            return None
+        x0, v0 = struct.unpack_from("<2f", b, 0)
+        if not (0.001 < x0 < 0.05 and 1e3 < v0 < 1e6):
+            return None
+        out.append(bytes(b))
+    return out
+
+
+def tyre_targets(cur, fresh, air_c, temp_c=None, nowear=False):
+    """New tyre bytes per wheel, or None for a wheel that's already close enough (each external write
+    shows a 'CRC CHANGED' message, so only write when it matters)."""
+    out = []
+    ratio = (temp_c + 273.15) / (air_c + 273.15) if temp_c is not None else None
+    for c, f in zip(cur, fresh):
+        cv = list(struct.unpack(f"<{TYRE_LEN // 4}f", c))
+        fv = struct.unpack(f"<{TYRE_LEN // 4}f", f)
+        new = cv[:]
+        for j in range(TYRE_ELEMS):
+            o = j * 9
+            for t in range(3):
+                xi, vi = o + 2 * t, o + 2 * t + 1
+                if nowear:
+                    new[xi] = fv[xi]
+                if ratio is not None:
+                    new[vi] = fv[vi] * (new[xi] / fv[xi]) * ratio
+            if ratio is not None:
+                new[o + 6] = fv[o + 6] * ratio
+                new[o + 7] = fv[o + 7] * ratio
+        dev = max(abs(a - b) / max(1e-9, abs(b)) for a, b in zip(cv, new))
+        out.append(struct.pack(f"<{TYRE_LEN // 4}f", *new) if dev > 0.004 else None)
+    return out

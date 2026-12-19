@@ -139,7 +139,8 @@ def scan(core, reg, m):
             cmds.log_app(f"engine object {e:08x} was rebuilt")
         stock = T.read_stock(m, e)
         cars[e] = {"e": e, "stock": stock, "bad": not T.check_layout(stock), "seen": time.time(),
-                   "plid": None, "applied": None, "tweaks": {}}
+                   "plid": None, "applied": None, "tweaks": {},
+                   "tyres_fresh": T.read_tyres(m, e), "air": T.rf32(m, e + T.AIR_TEMP)}
     for e in list(cars):
         if e not in found:
             del cars[e]
@@ -228,6 +229,7 @@ def apply_all(core, reg, m, st):
         # steering lock is only written while set; when the setting goes away, put stock back once
         if T.STEER_LOCK in (rec["applied"] or {}) and T.STEER_LOCK not in values and "steer" in rec["stock"]:
             m.write(e + T.STEER_LOCK, bytes([int(rec["stock"]["steer"])]))
+        hold_tyres(m, rec, want)
         if same and all(T.holds_value(m, e, off, v) for off, v in values.items()):
             continue
         T.write(m, e, values)
@@ -236,6 +238,46 @@ def apply_all(core, reg, m, st):
             reg["changed"][rec["code"]] = time.time()
             cmds.log_app(f"{rec['code']} PLID {rec['plid']} ({'AI' if pl['ai'] else 'you'}): {want or 'stock'}")
         rec.update(applied=values if want else None, tweaks=want, info=info)
+
+
+def find_tyre_copy(m, rec):
+    """LFS keeps the car's physics state twice; find the copy of the tyre elements (same bytes,
+    elsewhere on the heap) and return the address difference."""
+    e = rec["e"]
+    a = e + T.TYRE_BLOCKS[0] + 8
+    pat = m.read(a, 48)
+    for h in cmds.find_bytes(m, pat, writable=True):
+        if h != a:
+            return a - h
+    return None
+
+
+def hold_tyres(m, rec, want):
+    temp = want.get("tyretemp", 80.0) if want.get("tyrehold") else None
+    nowear = bool(want.get("nowear"))
+    if temp is None and not nowear:
+        return
+    fresh = rec.get("tyres_fresh")
+    if not fresh:
+        return
+    e = rec["e"]
+    cur = T.read_tyres(m, e)
+    if not cur:
+        return
+    air = rec.get("air") if rec.get("air") is not None and -30 < rec.get("air") < 60 else 25.0
+    new = T.tyre_targets(cur, fresh, air, temp, nowear)
+    if not any(new):
+        return
+    delta = rec.get("tyre_copy")
+    if delta is None or m.read(e + T.TYRE_BLOCKS[0] + 8 - delta, 48) != m.read(e + T.TYRE_BLOCKS[0] + 8, 48):
+        delta = rec["tyre_copy"] = find_tyre_copy(m, rec)
+        cmds.log_app(f"{rec.get('code')} tyre state copy at offset {delta:#x}" if delta else "tyre state copy not found")
+        if delta is None:
+            return
+    for blk, nb in zip(T.TYRE_BLOCKS, new):
+        if nb:
+            m.write(e + blk + 8, nb)
+            m.write(e + blk + 8 - delta, nb)
 
 
 def write_sound(m, rec, values):
