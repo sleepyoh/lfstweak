@@ -254,3 +254,16 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   hard-coded per car type (jump table on car id byte +0x1F8: returns 30, 45, ...; mods: max(15, mod byte)).
   Patching its first 6 bytes (55 8B EC 83 E4 F8) to B8 NN 00 00 00 C3 (mov eax, NN; ret) sets the limit
   for every car; the user confirmed the slider goes to 60 and the car steers further. Found by signature.
+
+## All-cars verification (2026-12-19 night)
+
+- Tyre temperature: calibrate k only in the first 2-8 s after spawn and only before lfstweak has
+  written the tyres. The hold makes all elements evenly warm, which fooled the freshness check and
+  gave each car a wrong k (road cars, start 30 C, showed ~90 on F9 for a 70 target; race cars,
+  start 80 C, ~65). LFS pre-warms tyres per car: 30 (road), 40, 50, 65, 80 C (GTR/formula).
+  After the fix: F9 69-71 C on all 20 cars at a 70 C target (test_tyreshots.py hold 70).
+- Weight: stock vs +200 kg on all 20 cars: physics mass +200 exactly, tyre-load estimate +197..+221.
+  Absolute tyre-load estimates read a few % high (downforce, load transfer), so only differences count.
+- Engine sound copies: none for FBM, RAC, RB4 (their sound model doesn't keep a copy in this form):
+  cylinders/layout don't change their sound (the page says so). Search excludes only LFS.exe's range
+  (heap can be above 0x70000000).
