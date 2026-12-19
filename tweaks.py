@@ -40,6 +40,9 @@ TURBO_CONSTS = (0x54, 0x58)  # turbo-only constants (0 on NA cars); +0x98 is the
 RB4_TURBO = {0x54: 0.03494, 0x58: 1.853e-6}  # used when an NA car gets a turbo
 LIVE_BOOST = (0x9C, 0xA0, 0xA4)    # live boost (bar); freezes when the turbo is switched off: zero it
 DEFAULT_BOOST = 0.75
+SETUP = -0x1AE8               # the car's live setup (same layout as a .set file, 132 bytes)
+STEER_LOCK = SETUP + 0x18     # u8 degrees, read live by the steering (garage max is per car; 90 works)
+SETUP_BRAKE = SETUP + 0x10    # f32 brake strength (layout check)
 CLUTCH_HEAT = 0x74            # live clutch temperature, 0 = cool, 1 = red (F9 display "CT")
 POWER_SCALED = (0x44, -0x0C, -0x08, 0x5C, 0x64, PEAK_TORQUE_X4)  # x power factor: verified, curve x1.500 at every rpm
 MASS_PARTS = (0x27C, 0x280, 0x298)  # engine mass parts, each x k
@@ -57,6 +60,10 @@ def read_stock(m, e):
     b = m.read(e + CYL, 2)
     st["cyl"], st["layout"] = b[0], b[1]
     st["flags"] = struct.unpack("<i", m.read(e + ENGINE_FLAGS, 4))[0]
+    brake = rf32(m, e + SETUP_BRAKE)
+    lock = m.read(e + STEER_LOCK, 1)[0]
+    if 50 < brake < 20000 and 5 <= lock <= 90:
+        st["steer"] = lock
     return st
 
 
@@ -83,6 +90,9 @@ PARAMS = {
               "stock": lambda st: 100.0, "min": lambda s: 25, "max": lambda s: 400},
     "revrange": {"label": "Cam (power band)", "hint": "moves peak power to higher or lower rpm", "unit": "%", "step": 1,
                  "stock": lambda st: 100.0, "min": lambda s: 60, "max": lambda s: 180},
+    "steer": {"label": "Steering lock", "hint": "max steering angle, beyond the garage limit", "unit": "°", "step": 1,
+              "stock": lambda st: float(st["steer"]), "min": lambda s: 5, "max": lambda s: 90,
+              "available": lambda st: "steer" in st},
     "turbo": {"label": "Turbo", "kind": "toggle", "hint": "fit or remove a turbo",
               "stock": lambda st: 1.0 if is_turbo(st) else 0.0,
               "available": lambda st: "flags" in st},
@@ -185,6 +195,8 @@ def compute(st, tweaks):
                     w[off] = st[off]
         if "flags" in st:
             w[ENGINE_FLAGS] = ("i32", (st["flags"] | 1) if on else (st["flags"] & ~1))
+    if "steer" in tweaks and "steer" in st:  # only while set: the garage also changes it
+        w[STEER_LOCK] = ("u8", int(tweaks["steer"]))
     if "cyl" in st:
         w[CYL] = ("u8", int(tweaks.get("cyl", st["cyl"])))
         w[LAYOUT] = ("u8", int(tweaks.get("layout", st["layout"])))
@@ -266,7 +278,7 @@ def clean(tweaks, st):
         v = min(max(float(v), sch[key]["min"]), sch[key]["max"])
         if sch[key].get("kind") == "toggle":
             v = 1.0 if v >= 0.5 else 0.0
-        elif sch[key].get("kind") == "choice" or key == "cyl":
+        elif sch[key].get("kind") == "choice" or key in ("cyl", "steer"):
             v = float(round(v))
         if abs(v - sch[key]["stock"]) > 1e-6 * max(1.0, abs(v)):
             out[key] = v

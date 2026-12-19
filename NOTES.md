@@ -190,3 +190,8 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   FZ5/FZR flat-6, FXO/FXR flat-4). The engine sound model keeps two heap copies of
   [f32 displacement, cyl, layout, 0, 0, f32 = E+0x0C]; writing cyl/layout there (and in the engine
   object) changes the sound live: user heard 1-cyl, V6 and flat-4 as clearly different.
+- **Steering lock SOLVED: E-0x1AD0** (u8 degrees) = lock byte (+0x18) of the car's live setup copy at
+  E-0x1AE8 (.set layout: +0x10 brake strength f32, +0x38/+0x60 springs). Live: XFG 30 -> 45/50/70 deg
+  input, wheels follow (Ackermann); survives respawn. The second car copy at E+0x450 does nothing.
+  Same offset on XRT (36), FZ5 (36), BF1 (20), UF1 (30), FOX (20). 11 setup copies exist in memory
+  (templates, saved setups). The garage also writes it, so lfstweak only writes it while set.

@@ -125,6 +125,10 @@ def scan(core, reg, m):
             for off in T.F32_OFFSETS:  # offsets added to the model since this record was made
                 if off not in rec["stock"]:
                     rec["stock"][off] = T.rf32(m, e + off)
+            if "steer" not in rec["stock"] and not rec["applied"]:
+                lock = m.read(e + T.STEER_LOCK, 1)[0]
+                if 50 < T.rf32(m, e + T.SETUP_BRAKE) < 20000 and 5 <= lock <= 90:
+                    rec["stock"]["steer"] = lock
             if "flags" not in rec["stock"] and not rec["applied"]:
                 rec["stock"]["flags"] = T.struct.unpack("<i", m.read(e + T.ENGINE_FLAGS, 4))[0]
             expect = rec.get("applied") or stock_values(rec["stock"])
@@ -204,6 +208,9 @@ def apply_all(core, reg, m, st):
         if was[1] & 1 and not now[1] & 1:
             for off in T.LIVE_BOOST:
                 m.write(e + off, T.pack(0.0))
+        # steering lock is only written while set; when the setting goes away, put stock back once
+        if T.STEER_LOCK in (rec["applied"] or {}) and T.STEER_LOCK not in values and "steer" in rec["stock"]:
+            m.write(e + T.STEER_LOCK, bytes([int(rec["stock"]["steer"])]))
         if same and all(T.holds_value(m, e, off, v) for off, v in values.items()):
             continue
         T.write(m, e, values)
