@@ -21,39 +21,32 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 - **Verifying:** LFS OutSim telemetry (`MaxTorqueAtVel`) gives the real torque curve while
   driving, so every tweak is measured, not guessed.
 
-## Status
+## Status (2026-12-19, end of day)
 
-| Feature | Status |
+Working app: `lfstweak.py start` (or the "lfstweak" app menu entry) launches LFS with InSim and opens
+the tweak page at http://127.0.0.1:8099/. Profiles per car (profiles.json), applied live and again
+after every rebuild. Verified hands-off on all 20 cars (`test_allcars.py`, `test_tyreshots.py`).
+
+| Setting | Status |
 |---|---|
-| Memory access, scanner, dump/search tools | done |
-| InSim link, AI-driven hands-off tests (`verify_size.py`, `harness.py`) | done |
-| OutSim telemetry, torque curve, mass from tyre loads | done |
-| Engine size (`size`) | verified against LFS's own build (fields exact, curve within ~0.1%) |
-| Rev limit | verified (earlier on track) |
-| Idle | verified live (AI parked via IS_AIC) |
-| Power % | verified: curve x exactly p |
-| Rev range % | measured: moves the power band (cam-like); peak summaries estimated |
-| Turbo boost (turbo cars) | verified: live boost and real engine torque follow it |
-| Master on/off switch | done |
-| Safety | layout check before writes; never writes to a rebuilt / changed-model object |
-| Weight | verified: physics mass from tyre loads |
-| Car registry: engine object -> PLID by position, rebuild detection | done |
-| Per-car profiles, auto re-apply after rebuild | done (profiles.json) |
-| Web UI (daemon, port 8099) | done: sliders, profiles, measured curves, live telemetry |
-| Clutch | strength slider (capacity E+0x6C, verified on track) + 'never overheats' switch (E+0x74) |
-| Turbo on/off | done (flag bit E-0x14) |
-| Cylinders / layout | done (engine object + 2 sound copies; verified by ear) |
-| Steering lock | done (live setup copy E-0x1AD0, 5-90 deg) + garage limit patch |
-| Tyre temperature hold / no wear | done (double-buffered tyre state, per-wheel calibration) |
-| Player's own car | verified (joined player mapped as "you", profile applied, AI untouched) |
+| Cylinders / engine layout (sound) | 17/20 cars; FBM, RAC, RB4 have no sound copy in the known form (page says so) |
+| Engine size (+ inertia, engine mass) | exact vs LFS's own builds |
+| Rev limit, idle, power %, cam | verified |
+| Turbo on/off + boost | 20/20, real boost |
+| Clutch strength + never overheats | verified (user test + 20/20) |
+| Hold tyre temperature, no tyre wear | 20/20, F9 69-71 C at 70 C target |
+| Steering lock (garage max, up to 60, LFS cap) | code patch of LFS's per-car max function; off = LFS limits |
+| Weight (+ inertia) | 20/20 (+200 kg set, +197..+221 measured) |
+| Tweaks on/off master switch, measured torque/power chart, live telemetry | done |
 
-## Next steps
+## Known gaps / ideas
 
-1. You driving: feel, and whether anything behaves differently from the AI tests.
-3. More tweaks worth finding: tyre grip (wheel blocks known, no single grip value found yet),
-   drag/top speed, engine inertia (rev response), steering lock / brake torque beyond garage limits.
-4. Launcher: one command that starts the daemon and opens the UI.
-5. Robustness: signature checks are in place (layout check before any write); keep offsets in
-   tweaks.py only.
+1. Engine sound for FBM, RAC, RB4 (different sound structure).
+2. Peak torque/power boxes are estimates until a setting has been driven (then measured).
+3. "BETA: CRC CHANGED" messages appear when lfstweak writes live state (clutch/tyre holds, only
+   when values drift).
+4. Ideas: tyre grip, drag/top speed, engine inertia (rev response).
+5. Tests: `test_allcars.py` (every setting, every car, AI driver; restores user profiles),
+   `test_tyreshots.py spawn|hold T` (F9 screenshots grid).
 
 Out of scope: multiplayer, anything to do with unlocking or licensed content.

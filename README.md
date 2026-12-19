@@ -63,6 +63,8 @@ Command line (daemon running):
 - `insim.py`: InSim protocol (packets for chat commands, camera, AI control and info)
 - `compare.py`: print the demo cars' definition blocks side by side
 - `verify_size.py`: hands-off check of `size` against LFS's own build, using an AI driver
+- `test_allcars.py`: every setting on every car with an AI driver (writes test_results.md)
+- `test_tyreshots.py`: F9 tyre temperature screenshots of every car (spawn / hold)
 
 The daemon starts LFS with InSim on port 29999. `python3 lfstweak.py insim` connects;
 `say /sp`, `say /ai`, `view PLID`, `aic`, `aii` drive LFS from scripts (see `help`).
