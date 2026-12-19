@@ -6,3 +6,6 @@ curves.json
 known_cars.json
 daemon.out
 settings.json
+tyreshots/
+tyreshots_*.png
+test_results.md
