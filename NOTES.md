@@ -155,3 +155,18 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   bump/rebound damping, brake torque at E-0x1750), tyre radius E-0x1720 (XFG 0.283 m, FZ50 0.3226 m),
   tyre stiffness-like values E-0x1730/-0x172C/-0x1728, then repeated live contact data. No single
   grip coefficient found.
+
+## Session 2026-12-19 (evening): turbo flag, clutch heat
+
+- **Turbo on/off flag: E-0x14 bit 0** (i32: 13 on turbo cars, 12 on NA). Setting it on the XFG plus
+  boost fields (+0x0C 0.75, +0x10 1.75) and the RB4 spool constants (+0x54 0.03494, +0x58 1.853e-6,
+  +0x98 1.55e4) gives real live boost (0.74 bar) and +43% torque. Clearing it on a turbo car stops the
+  turbo simulation but the live boost value (+0x9C/+0xA0/+0xA4) freezes at its last value: zero it.
+  E-0x5C bit 0 also differs (367 vs 366) but setting it cut torque: unknown, leave alone.
+- **Clutch temperature: E+0x74** (0 = cool, 1 = red on the F9 display; fresh cars ~0.005). Verified by
+  writing 0.9: the F9 "CT" bar went red at once. A hot clutch slips badly (XFG at the limiter in 5th at
+  20 km/h); it cools slowly (~0.003/s parked). Overheating, not clutch capacity, is what limits big
+  power: no slip up to 500 Nm while the clutch is cool.
+- Per-wheel pairs falling while parked: E-0x13C4/-0x13C0 (+0x540 per wheel): probably brake heat.
+- Wheel-block repeated values ~24000-24700 fall while parked: probably tyre temperatures (F9 shows
+  per-tyre inner/middle/outer temps, e.g. 29/29/29 C).
