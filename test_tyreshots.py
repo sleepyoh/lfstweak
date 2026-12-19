@@ -37,9 +37,9 @@ def grab(path):
     w = lfs_window()
     env = {**os.environ, "DISPLAY": ":0"}
     tmp = path + ".full.png"
-    for _ in range(2):  # the first capture after a pause can be a stale frame
+    for _ in range(3):  # the first capture after a pause can be a stale frame
         subprocess.run(["import", "-window", w, tmp], env=env, check=True, timeout=20)
-        time.sleep(0.4)
+        time.sleep(0.8)
     im = Image.open(tmp)
     W, H = im.size
     # F9 tyre panels: bottom-left and bottom-right corners

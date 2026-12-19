@@ -271,7 +271,7 @@ def apply_all(core, reg, m, st):
         if rec.get("spawn_plid") != rec["plid"]:
             # a new spawn (new PLID) on this object: recalibrate the tyres
             rec.update(spawn_plid=rec["plid"], seen=time.time(), tyres_fresh=T.read_tyres(m, e),
-                       air=None, tyre_k=None, tyre_copy=None)
+                       air=None, tyre_k=None, tyre_copy=None, tyre_written=False)
         if pl:
             rec.update(code=pl["car"], ai=pl["ai"], name=pl["name"])
             rec["stock"]["code"] = pl["car"]
@@ -389,6 +389,7 @@ def hold_tyres(m, rec, want, reg):
             rec["tyre_copy"] = None
             rec["tyre_retry"] = time.time() + 5
             return
+    rec["tyre_written"] = True
     for blk, nb in zip(T.TYRE_BLOCKS, new):
         if nb:
             m.write(e + blk + 8, nb)
@@ -460,8 +461,10 @@ def capture_air(reg, st, pkts):
     if not rec or rec.get("tyre_k") or not pkts:
         return
     age = time.time() - rec["seen"]
-    if not 2 < age < 20 or pkts[-1][0] < rec["seen"] + 1.5:
+    if not 2 < age < 8 or pkts[-1][0] < rec["seen"] + 1.5:
         return
+    if rec.get("tyre_written"):
+        return  # our own hold has already changed these tyres (evenly!): they're no reference
     p = cmds.parse_outsim(pkts[-1][1])
     m = reg.get("_m")
     if not (p and p.get("wheels") and m):
@@ -646,6 +649,14 @@ def cmd_tyrek(core, args):
     """tyrek CAR k_fl k_fr k_rl k_rr: set a model's tyre calibration (and use it on its cars now)."""
     reg = reg_of(core)
     code = args[0].upper()
+    if code == "ALL" and len(args) > 1 and args[1] == "clear":
+        reg["tyre_k_model"] = {}
+        reg["tyre_k_air"] = {}
+        reg["settings"]["tyre_k"] = {}
+        save_json(SETTINGS, reg["settings"])
+        for r in reg["cars"].values():
+            r["tyre_k"] = None
+        return "all tyre calibrations cleared"
     if len(args) > 1 and args[1] == "clear":
         reg.setdefault("tyre_k_model", {}).pop(code, None)
         for r in reg["cars"].values():
