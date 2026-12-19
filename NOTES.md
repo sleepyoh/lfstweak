@@ -245,3 +245,7 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   the per-wheel E-0x13D4 etc., several LFS.exe arrays (graph/scratch buffers).
 - Verified: hold at 60 C shows 60/60/60 on F9 (AI XFG and the user's XRG after a cold calibration);
   no-wear keeps the tread.
+- **Engine-size inertia SOLVED**: LFS adds per_kg x (engine mass added) to E+0x2C8 (+0x2CC = 100 x).
+  Measured with LFS's own 1.5x builds: XFG 0.0979, XRG 0.0890, FBM 0.1336 per kg; other cars use
+  0.449 x inertia / display mass (fits those three within ~5% of the change). verify_size on the XRG
+  at 2700 cc: every physics field exact, incl. both inertia values.

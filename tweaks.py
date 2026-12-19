@@ -54,9 +54,15 @@ CLUTCH_COOL_ABOVE = 0.25     # reset clutch temperature only above this (each ex
 CLUTCH_HEAT = 0x74            # live clutch temperature, 0 = cool, 1 = red (F9 display "CT")
 POWER_SCALED = (0x44, -0x0C, -0x08, 0x5C, 0x64, PEAK_TORQUE_X4)  # x power factor: verified, curve x1.500 at every rpm
 MASS_PARTS = (0x27C, 0x280, 0x298)  # engine mass parts, each x k
+INERTIA = 0x2C8      # inertia LFS raises with engine mass (+0x2CC = 100 x it)
+INERTIA_X100 = 0x2CC
+# inertia added per kg of engine mass in LFS's own builds (demo cars, 1.5x displacement); other cars
+# use INERTIA_RULE x inertia / mass, which fits these three within ~5%
+INERTIA_PER_KG = {"XFG": 0.0979219, "XRG": 0.0889645, "FBM": 0.133648}
+INERTIA_RULE = 0.449
 
 F32_OFFSETS = sorted({IDLE, DISP, BOOST, PRESSURE, *TURBO_CONSTS, TORQUE_PER_CC, REV, *SIZE_RULES, *SUMMARY_RULES, PEAK_TORQUE_X4,
-                      *MASS_PARTS, MASS_DISPLAY, *MASS_BASE})
+                      *MASS_PARTS, MASS_DISPLAY, *MASS_BASE, INERTIA, INERTIA_X100})
 
 
 def rf32(m, addr):
@@ -200,6 +206,10 @@ def compute(st, tweaks):
     for p in MASS_PARTS:
         w[p] = st[p] * k
         dmass += st[p] * (k - 1)
+    if INERTIA in st and st[INERTIA] > 0:
+        per_kg = INERTIA_PER_KG.get(st.get("code")) or INERTIA_RULE * st[INERTIA] / st[MASS_DISPLAY]
+        w[INERTIA] = st[INERTIA] + per_kg * dmass
+        w[INERTIA_X100] = st[INERTIA_X100] * w[INERTIA] / st[INERTIA]
     mass = tweaks.get("mass", st[MASS_DISPLAY] + dmass)
     w[MASS_DISPLAY] = mass
     for b in MASS_BASE:

@@ -50,7 +50,6 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 ## Next steps
 
 1. You driving: feel, and whether anything behaves differently from the AI tests.
-2. Inertia fields +0x2C8/+0x2CC (engine mass x r^2): scale with engine mass delta.
 3. More tweaks worth finding: tyre grip (wheel blocks known, no single grip value found yet),
    drag/top speed, engine inertia (rev response), steering lock / brake torque beyond garage limits.
 4. Launcher: one command that starts the daemon and opens the UI.

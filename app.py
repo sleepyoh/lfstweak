@@ -209,6 +209,7 @@ def apply_all(core, reg, m, st):
                        air=None, tyre_k=None, tyre_copy=None)
         if pl:
             rec.update(code=pl["car"], ai=pl["ai"], name=pl["name"])
+            rec["stock"]["code"] = pl["car"]
             kn = known_stock(reg, pl["car"])
             if not rec["bad"] and (not kn or T.same_model(rec["stock"], kn)) \
                     and len(reg["known"].get(pl["car"], {})) != len(rec["stock"]):
