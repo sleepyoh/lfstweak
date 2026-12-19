@@ -134,11 +134,12 @@ PARAMS = {
     "tyretemp": {"label": "Tyre temperature", "unit": "°C", "step": 1, "needs": "tyrehold",
                  "stock": lambda st: 80.0, "min": lambda s: 10, "max": lambda s: 200},
     "nowear": {"label": "No tyre wear", "kind": "toggle", "hint": "tread never wears down", "stock": lambda st: 0.0},
-    "steeron": {"label": "Steering lock", "kind": "toggle", "hint": "off: the car's own (garage) lock",
-                "stock": lambda st: 0.0},
-    "steer": {"label": "Steering lock angle", "needs": "steeron", "hint": "max steering angle, beyond the garage limit", "unit": "°", "step": 1,
-              "stock": lambda st: float(st.get("steer", 30)), "min": lambda s: 5, "max": lambda s: 90,
-              "unknown": lambda st: "steer" not in st},
+    "steeron": {"label": "Steering lock", "kind": "toggle",
+                "hint": "raise the max lock you can pick in the garage; off = LFS limits", "stock": lambda st: 0.0},
+    "steer": {"label": "Max steering lock", "needs": "steeron", "unit": "°", "step": 1,
+              "hint": "the garage steering page goes up to this; pick your lock there",
+              "stock": lambda st: 45.0, "min": lambda s: 10, "max": lambda s: 90,
+              "unknown": lambda st: True},
     "mass": {"label": "Weight", "unit": "kg", "step": 5,
              "stock": lambda st: st[MASS_DISPLAY], "min": lambda s: s * 0.3, "max": lambda s: s * 3},
 }
@@ -242,8 +243,6 @@ def compute(st, tweaks):
                     w[off] = st[off]
         if "flags" in st:
             w[ENGINE_FLAGS] = ("i32", (st["flags"] | 1) if on else (st["flags"] & ~1))
-    if tweaks.get("steeron") and "steer" in tweaks and "steer" in st:  # only while on: the garage also sets it
-        w[STEER_LOCK] = ("u8", int(tweaks["steer"]))
     if "cyl" in st:
         w[CYL] = ("u8", int(tweaks.get("cyl", st["cyl"])))
         w[LAYOUT] = ("u8", int(tweaks.get("layout", st["layout"])))

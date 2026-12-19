@@ -155,14 +155,6 @@ td, th { padding: 3px 12px 3px 0; text-align: right; } th { color: var(--text-se
       <ul class="carlist" id="saved"></ul>
     </section>
     <section class="panel">
-      <h2>Garage</h2>
-      <div class="garage">
-        <label class="toggle"><input type="checkbox" id="glk_on"> Raise steering limit</label>
-        <div class="num"><input type="number" id="glk_val" min="10" max="90" step="1" value="60"><span>°</span></div>
-      </div>
-      <div class="reply">Lets the garage steering page go up to this for every car (LFS default: 30–45°).</div>
-    </section>
-    <section class="panel">
       <h2>LFS command</h2>
       <form class="cmd" id="cmdform"><input id="cmd" placeholder="/sp, /ai, /car XRG, /ready …" autocomplete="off"><button>Send</button></form>
       <div class="reply" id="reply"></div>
@@ -218,10 +210,7 @@ function render() {
   renderStatus();
   const s = state;
   $("#master").checked = s.enabled;
-  if (document.activeElement !== $("#glk_val")) {
-    $("#glk_on").checked = !!s.garagelock;
-    if (s.garagelock) $("#glk_val").value = s.garagelock;
-  }
+
   $("#mastertxt").textContent = s.enabled ? "Tweaks on" : "Tweaks off";
   $(".master").classList.toggle("off", !s.enabled);
   const onTrack = s.cars.filter(c => c.on_track && c.car);
@@ -345,7 +334,7 @@ function buildDetail(code, model, sig) {
         <div></div>
         <button class="link" title="Back to stock">reset</button></div>`;
       return `<div class="param" data-key="${key}">
-        <label>${esc(s.label)}<span class="stockval">${s.hint ? esc(s.hint) + " · " : ""}${s.unknown ? "stock: read the first time you drive it" : `stock ${fmt(s.stock, s.digits || 0)} ${esc(s.unit)}`}</span></label>
+        <label>${esc(s.label)}<span class="stockval">${s.hint ? esc(s.hint) + " · " : ""}${s.unknown ? "" : `stock ${fmt(s.stock, s.digits || 0)} ${esc(s.unit)}`}</span></label>
         <input type="range" min="${s.min}" max="${s.max}" step="${s.step}">
         <div class="num"><input type="number" min="${s.min.toFixed(s.digits || 0)}" max="${s.max.toFixed(s.digits || 0)}" step="${s.step}"><span>${esc(s.unit)}</span></div>
         <button class="link" title="Back to stock">reset</button></div>`;
@@ -492,9 +481,7 @@ addEventListener("resize", debounce(drawCharts, 150));
 
 // ------------------------------------------------------------ LFS command box
 $("#master").onchange = e => api("enabled", {enabled: e.target.checked});
-const sendGarage = () => api("garagelock", {value: $("#glk_on").checked ? +$("#glk_val").value : 0});
-$("#glk_on").onchange = sendGarage;
-$("#glk_val").onchange = () => { if ($("#glk_on").checked) sendGarage(); };
+
 $("#cmdform").onsubmit = async e => {
   e.preventDefault();
   const text = $("#cmd").value.trim();

@@ -37,7 +37,6 @@ HELP = """app commands:
   size N CC                     one-off engine size on car N of 'cars' (tests; not saved)
   manual N clear                drop a one-off tweak, car N follows its profile again
   tweaks on|off                 master switch: off puts every car back to stock (profiles kept)
-  garagelock N|off              garage steering-lock maximum for every car (LFS default when off)
 web UI: http://127.0.0.1:8099/
 
 """ + cmds.HELP.replace("commands:\n", "", 1)
@@ -74,6 +73,8 @@ def tick(core):
         reg["cars"].clear()
         return
     reg["_m"] = m
+    reg["_players"] = core.state.get("is", {}).get("players", {})
+    profiles_cached(reg)
     try:
         garage_lock(reg, m)
     except Exception as ex:
@@ -107,8 +108,24 @@ def tick(core):
 GARAGE_LOCK_SIG = bytes.fromhex("558bec83e4f883ec0cf681f401000004567419")
 
 
+def player_car(reg):
+    """Model of the player's own car (on track now, or the last one driven)."""
+    for p in reg.get("_players", {}).values():
+        if not p["ai"]:
+            reg["last_player_car"] = p["car"]
+            return p["car"]
+    return reg.get("last_player_car")
+
+
 def garage_lock(reg, m):
-    want = reg["settings"].get("garagelock")
+    """Garage steering-lock maximum from the player's car profile (Steering lock on + Max steering
+    lock), LFS's own limits otherwise."""
+    want = 0
+    code = player_car(reg)
+    prof = reg.get("profiles", {}).get(code, {}) if code else {}
+    params = prof.get("params", {})
+    if reg["settings"]["enabled"] and params.get("steeron") and params.get("steer"):
+        want = max(10, min(90, int(params["steer"])))
     addr = reg.get("garage_fn")
     if addr is None:
         if reg.get("garage_searched"):
@@ -632,19 +649,7 @@ def cmd_tyrek(core, args):
     return f"{code} tyre calibration {ks}"
 
 
-def cmd_garagelock(core, args):
-    """garagelock N|off: garage steering-lock maximum for every car (LFS default when off)"""
-    reg = reg_of(core)
-    if args:
-        v = 0 if args[0] in ("off", "0") else max(10, min(90, int(args[0])))
-        reg["settings"]["garagelock"] = v
-        save_json(SETTINGS, reg["settings"])
-        garage_lock(reg, core.attach())
-    v = reg["settings"].get("garagelock")
-    return f"garage steering limit: {v} deg" if v else "garage steering limit: LFS default"
-
-
-APP_CMDS = {"garagelock": cmd_garagelock, "tyrek": cmd_tyrek, "tweaks": cmd_tweaks, "cars": cmd_cars, "set": cmd_set, "reset": cmd_reset, "profiles": cmd_profiles,
+APP_CMDS = {"tyrek": cmd_tyrek, "tweaks": cmd_tweaks, "cars": cmd_cars, "set": cmd_set, "reset": cmd_reset, "profiles": cmd_profiles,
             "size": cmd_size, "manual": cmd_manual}
 
 
@@ -694,7 +699,6 @@ def state_json(core):
                     for p in st.get("players", {}).values()],
         "cars": cars, "profiles": profiles, "params": list(T.PARAMS), "tel": tel,
         "enabled": reg["settings"]["enabled"], "ambient": reg.get("ambient"),
-        "garagelock": reg["settings"].get("garagelock") or 0,
         "models": {code: model_json(reg, code, st, profiles)
                    for code in sorted(set(reg["known"]) | set(profiles)) if (st := find_stock(reg, code))},
     }
@@ -780,8 +784,6 @@ def api(core, method, name, q, data):
         save_json(SETTINGS, reg["settings"])
         tick(core)
         return {"ok": True, "enabled": reg["settings"]["enabled"]}
-    if name == "garagelock":
-        return {"ok": True, "reply": cmd_garagelock(core, [str(data.get("value") or "off")])}
     if name == "say":
         return {"ok": True, "reply": cmds.handle(core, ["say", *data["text"].split()])}
     if name == "view":
