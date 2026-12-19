@@ -26,10 +26,11 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 | Feature | Status |
 |---|---|
 | Memory access, scanner, dump/search tools | done |
+| InSim link, AI-driven hands-off tests (`verify_size.py`) | done |
 | OutSim telemetry + torque curve (`curve`) | done |
 | Find engine objects (`engines`) | done |
 | Rev limit, live | done, verified on track |
-| Engine size, live, any car (`size`) | applies the full rule + engine mass; reproduces LFS's 2.6 L XFG rebuild on every field (offline test). Not yet re-checked on track. Peak summaries are a fit to one data point |
+| Engine size, live, any car (`size`) | verified hands-off at 1.95 L (`verify_size.py`): physics fields exact, torque curve matches LFS's own build. Gaps: +0x2C8/+0x2CC inertia (~3%), summaries ~0.2% |
 | Engine size via definition block (demo cars) | done, verified |
 | Car weight | field found (total + parts), live effect not verified |
 | Clutch capacity | not found; needed so big engines don't slip |
@@ -39,12 +40,10 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 
 ## Next steps
 
-1. **Check `size` on track + a second data point:** `size` now applies the whole rule and refuses
-   to write if the stock values don't match the known layout. Drive a `curve` with e.g. XFG at
-   1.95 L live, then let LFS build 1.95 L itself (definition block, reload) and compare all fields:
-   the peak power/torque summaries (+0x5C..+0x68, +0x34) are power-law fits to the k = 2 case only.
-2. **Verify live weight:** set total mass, do a 3rd-gear pull, compare acceleration against torque
-   at the same rpm (OutSim gives both).
+1. **`size` leftovers:** scale +0x2C8/+0x2CC with the added engine mass (needs the rule for other
+   cars: try a second car through `verify_size.py`), and run it on a non-demo car if possible.
+2. **Verify live weight, hands-off:** AI car + IS_AIC (full throttle, fixed gear) for a pull at stock
+   and changed total mass; compare acceleration against torque at the same rpm (OutSim gives both).
 3. **Find clutch capacity:** XFG holds 250 Nm and slips at 288 Nm. Bracket it with live
    torque steps, then search for a static value in that range near the car object.
 4. **Cylinders/layout:** test the u8 fields in the engine object and in the (probable) engine

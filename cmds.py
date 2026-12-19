@@ -9,6 +9,8 @@ import time
 
 import numpy as np
 
+import insim
+
 TYPES = {
     "u8": "u1", "i8": "i1", "u16": "<u2", "i16": "<i2",
     "u32": "<u4", "i32": "<i4", "f32": "<f4", "f64": "<f8",
@@ -28,7 +30,16 @@ HELP = """commands:
   size N CC                     live engine size for engine N, relative to stock: torque, friction,
                                 rev character, peak summaries and engine mass, like an LFS rebuild
   tel                           latest OutSim telemetry
-  curve [SECS]                  torque curve from the last SECS of OutSim (default 60)"""
+  curve [SECS]                  torque curve from the last SECS of OutSim (default 60)
+InSim (LFS launched with /insim=29999):
+  insim                         connect, show version and game state
+  say TEXT                      type a chat message or /command into LFS (e.g. say /ai)
+  players                       players in the race (PLID, car, AI or not)
+  game [N]                      game state + last N InSim events
+  view PLID [VIEW]              camera on a player; VIEW follow heli cam driver custom (default driver:
+                                OutSim only sends in driver/custom view)
+  aic PLID INPUT=VAL[:T] ...    AI control (throttle brake clutch steer chup chdn gear ...; T in 1/100 s)
+  aii PLID                      AI car info: gear, rpm, speed"""
 
 
 # ---------------------------------------------------------------- helpers
@@ -299,8 +310,11 @@ def originals(core, m, e):
     if LFS rebuilt it in place (displacement no longer what we last left there)."""
     orig = core.state.setdefault("orig", {})
     o = orig.get(e)
-    if o is not None and abs(rf32(m, e + 0x04) - o.get("written", o["disp"])) > 0.01:
-        o = None
+    if o is not None:
+        # what we last left in memory (stock, or our last size write)
+        want = o.get("written", {0x04: o["disp"], 0x44: o["raw"][0x44]})
+        if any(abs(rf32(m, e + off) - v) > 1e-4 * abs(v) for off, v in want.items()):
+            o = None
     if o is None:
         o = {name: read_field(m, e, name) for name in ENGINE_FIELDS}
         o["raw"] = {off: rf32(m, e + off) for off in SIZE_OFFSETS}
@@ -337,7 +351,7 @@ def set_size(core, idx, new_disp):
         wf32(m, e + p, r[p] * k)
     wf32(m, e + MASS_TOTAL, r[MASS_TOTAL] + dmass)
     wf32(m, e + ENGINE_FIELDS["disp"][0], new_disp)
-    o["written"] = float(np.float32(new_disp))
+    o["written"] = {off: rf32(m, e + off) for off in (0x04, 0x44)}
     return (f"engine {idx}: {o['disp']:.0f} -> {float(new_disp):.0f} cc (x{k:.3f})\n"
             f"  est. peak {r[0x64] * k ** SUMMARY_RULES[0x64]:.1f} Nm, "
             f"{r[0x5C] * k ** SUMMARY_RULES[0x5C] / 1000:.1f} kW; "
@@ -407,6 +421,129 @@ def curve(core, secs=60.0, step=250):
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------- InSim
+def pump(core):
+    """Fold everything InSim sent since last time into core.state['is']."""
+    st = core.state.setdefault("is", {})
+    while core.insim_in:
+        t, pkt = core.insim_in.popleft()
+        insim.update(st, pkt, t)
+    return st
+
+
+def wait_for(core, pred, timeout=3.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        st = pump(core)
+        r = pred(st)
+        if r:
+            return r
+        time.sleep(0.02)
+    return None
+
+
+def game_summary(st):
+    out = []
+    if "ver" in st:
+        v = st["ver"]
+        out.append(f"LFS {v['product']} {v['version']}, InSim {v['insimver']}")
+    if "sta" in st:
+        a = st["sta"]
+        race = {0: "no race", 1: "race", 2: "qualifying"}.get(a["race"], a["race"])
+        out.append(f"track {a['track'] or '-'}  {race}  players {a['nump']}  viewing PLID {a['view_plid']}  "
+                   f"flags {' '.join(a['flag_names'])}")
+    if "cim" in st:
+        out.append(f"screen: {st['cim']['mode']}")
+    return "\n".join(out)
+
+
+def cmd_insim(core, args, pos, kw):
+    fresh = core.insim_connect()
+    if fresh:
+        core.state["is"] = {}
+        core.insim_send(insim.isi(reqi=1))
+    else:
+        pump(core).pop("ver", None)
+        core.insim_send(insim.tiny("VER", reqi=1))
+    if not wait_for(core, lambda st: st.get("ver")):
+        return "connected but no IS_VER reply (InSim version mismatch?)"
+    for sub in ("SST", "NPL"):
+        core.insim_send(insim.tiny(sub, reqi=2))
+    wait_for(core, lambda st: st.get("sta"), 1.0)
+    time.sleep(0.2)
+    return ("connected\n" if fresh else "already connected\n") + game_summary(pump(core))
+
+
+def cmd_say(core, args, pos, kw):
+    core.insim_send(insim.mst(" ".join(args)))
+    time.sleep(0.3)
+    st = pump(core)
+    replies = [d["text"] + (f" [{d['result']}]" if "result" in d else "")
+               for d in st.get("log", [])[-10:] if d["type"] in ("MSO", "ACR") and time.time() - d["t"] < 1]
+    return "\n".join(replies) or "sent"
+
+
+def cmd_players(core, args, pos, kw):
+    pump(core)["players"] = {}
+    core.insim_send(insim.tiny("NPL", reqi=3))
+    time.sleep(0.3)
+    pl = pump(core).get("players", {})
+    if not pl:
+        return "no players"
+    return "\n".join(f"PLID {p['plid']:<3} {p['car']:<4} {'AI ' if p['ai'] else 'you'} {p['name']}"
+                     for p in pl.values())
+
+
+def cmd_game(core, args, pos, kw):
+    core.insim_send(insim.tiny("SST", reqi=4))
+    time.sleep(0.2)
+    st = pump(core)
+    n = int(pos[0]) if pos else 15
+    lines = [game_summary(st), "--- recent events"]
+    for d in st.get("log", [])[-n:]:
+        extra = {k: v for k, v in d.items() if k not in ("type", "reqi", "t", "flag_names", "flags")}
+        lines.append(f"{time.strftime('%H:%M:%S', time.localtime(d['t']))} {d['type']} {extra}")
+    return "\n".join(lines)
+
+
+VIEWS = {"follow": 0, "heli": 1, "cam": 2, "driver": 3, "custom": 4}
+
+
+def cmd_view(core, args, pos, kw):
+    """OutSim only sends while the viewed car is in driver or custom view, so default to driver."""
+    cam = pos[1] if len(pos) > 1 else "driver"
+    core.insim_send(insim.scc(int(pos[0]), VIEWS[cam] if cam in VIEWS else int(cam)))
+    return "ok"
+
+
+def cmd_aic(core, args, pos, kw):
+    inputs = []
+    for name, v in kw.items():
+        val, _, t = v.partition(":")
+        inputs.append((name, int(val, 0), int(t or 0)))
+    core.insim_send(insim.aic(int(pos[0]), inputs))
+    return f"sent {len(inputs)} inputs"
+
+
+def request_aii(core, plid, timeout=1.0):
+    t0 = time.time()
+    core.insim_send(insim.small("AII", plid, reqi=5))
+    return wait_for(core, lambda st: (st.get("aii", {}).get(plid) or {}).get("t", 0) >= t0 and st["aii"][plid],
+                    timeout)
+
+
+def cmd_aii(core, args, pos, kw):
+    d = request_aii(core, int(pos[0]))
+    if not d:
+        return "no IS_AII reply (is that PLID an AI driver?)"
+    return (f"gear {d['gear']}  rpm field {d['rpm']:.1f}  speed {d['speed']:.1f} km/h  "
+            f"pos ({d['pos'][0]:.0f}, {d['pos'][1]:.0f}, {d['pos'][2]:.1f})  flags {d['aflags']}")
+
+
+INSIM_CMDS = {"insim": cmd_insim, "say": cmd_say, "players": cmd_players, "game": cmd_game,
+              "view": cmd_view, "aic": cmd_aic, "aii": cmd_aii}
+
+
 # ---------------------------------------------------------------- dispatch
 def handle(core, argv):
     if not argv:
@@ -423,6 +560,8 @@ def handle(core, argv):
 
     if cmd == "help":
         return HELP
+    if cmd in INSIM_CMDS:
+        return INSIM_CMDS[cmd](core, args, pos, kw)
     if cmd == "status":
         from lfstweak import find_lfs_pid
         s = [f"LFS pid: {find_lfs_pid()}",

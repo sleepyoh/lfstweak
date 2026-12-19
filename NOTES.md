@@ -105,3 +105,21 @@ editing its cylinder/layout bytes might change the sound (untested).
 2. Find clutch capacity.
 3. Build the tweak UI (local web page served by the daemon): pick engine, set size/rev/idle/mass, save per-car profiles, auto re-apply when a car is rebuilt.
 4. Test cylinder/layout edits on the sound buffer.
+
+## Session 2026-12-19: InSim automation, `size` verified at 1.95 L
+
+InSim works in single player (LFS launched with `/insim=29999`, InSim 10). Hands-off test loop:
+`/sp`, `/track BL1`, `/car XFG`, `/ai` on the setup screen, then **`/ready`** starts the race
+(`/restart` is "processed" on the setup screen but does nothing). `/end` goes back to setup,
+`/clear` only works there. `/ai` during a race adds an AI from the pits.
+OutSim reports the viewed car, AI included, but **only in driver or custom view**
+(IS_SCC InGameCam 3). IS_AII gives an AI car's gear, rpm (field is rpm), speed, position.
+
+E+0x40 is live torque (goes negative off throttle): only the running engine's changes, which
+tells it apart from stale engine objects.
+
+`verify_size.py 1950 XFG 45` (LFS's own 1950 cc build vs stock + live `size 1950`):
+all physics fields exact, torque curve within ~0.1% (bin noise). Summaries +0x5C..+0x68 within
+0.1-0.26% (power-law fit). **+0x2C8 / +0x2CC (= 100 x +0x2C8) are not scaled by `size`**: LFS adds
+~0.0979 per kg of added engine mass on the XFG (201.226 -> 207.287 for +61.9 kg), so probably a
+moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule or per-car calibration.

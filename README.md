@@ -27,4 +27,9 @@ Then, from another terminal:
 - `lfstweak.py`: daemon core (launch, memory access, OutSim listener, freezing) and CLI client
 - `cmds.py`: all commands; reloaded automatically when it changes, no LFS restart needed
 - `lt.py`: helpers for scripting against the daemon
+- `insim.py`: InSim protocol (packets for chat commands, camera, AI control and info)
 - `compare.py`: print the demo cars' definition blocks side by side
+- `verify_size.py`: hands-off check of `size` against LFS's own build, using an AI driver
+
+The daemon starts LFS with InSim on port 29999. `python3 lfstweak.py insim` connects;
+`say /sp`, `say /ai`, `view PLID`, `aic`, `aii` drive LFS from scripts (see `help`).

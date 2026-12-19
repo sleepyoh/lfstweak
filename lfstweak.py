@@ -4,8 +4,8 @@
 Linux (yama ptrace_scope=1) only lets a process touch the memory of its own
 descendants, so the daemon launches LFS itself and then serves requests on a
 unix socket. This file is the long-lived core (process, memory access,
-telemetry, freezing). All commands live in cmds.py, which is reloaded whenever
-it changes, so they can be developed without restarting LFS.
+telemetry, InSim link, freezing). All commands live in cmds.py (InSim protocol in
+insim.py); both are reloaded whenever they change, so they can be developed without restarting LFS.
 
   lfstweak.py daemon [--no-launch]   launch LFS via blacksail and serve
   lfstweak.py <command> ...          send a command to the daemon (see 'help')
@@ -28,9 +28,11 @@ sys.path.insert(0, HERE)
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 SOCK = os.path.join(RUN, "lfstweak.sock")
 LOG = os.path.join(HERE, "daemon.log")
-LAUNCH = ["blacksail", "run", "Lfs", "LFS"]
+INSIM_PORT = 29999
+LAUNCH = ["blacksail", "run", "Lfs", "LFS", "--", f"/insim={INSIM_PORT}"]
 EXE_NAME = "LFS.exe"
 OUTSIM_PORT = 30001
+KEEPALIVE = bytes([1, 3, 0, 0])  # IS_TINY / TINY_NONE (Size byte = bytes / 4)
 
 
 def log(*a):
@@ -110,6 +112,8 @@ class Core:
         self.frozen = {}  # addr -> bytes, rewritten every 20 ms
         self.state = {}  # scratch space for cmds.py (survives reloads)
         self.outsim = collections.deque(maxlen=30000)  # (time, bytes)
+        self.insim = None  # TCP socket to LFS InSim, see insim_connect
+        self.insim_in = collections.deque(maxlen=20000)  # (time, packet bytes), consumed by cmds.py
         threading.Thread(target=self._freezer, daemon=True).start()
         threading.Thread(target=self._outsim, daemon=True).start()
 
@@ -135,6 +139,49 @@ class Core:
         log("attached to", pid)
         return self.mem
 
+    def insim_connect(self, port=INSIM_PORT):
+        """Open the InSim TCP link. Only framing and keep-alives live here; packets are
+        built and parsed in cmds.py."""
+        if self.insim:
+            return False
+        sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+        sock.settimeout(None)
+        self.insim = sock
+        self.insim_in.clear()
+        threading.Thread(target=self._insim_reader, args=(sock,), daemon=True).start()
+        log("insim connected on", port)
+        return True
+
+    def insim_send(self, data):
+        if not self.insim:
+            raise RuntimeError("InSim not connected (run 'insim')")
+        self.insim.sendall(data)
+
+    def _insim_reader(self, sock):
+        buf = b""
+        try:
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+                while buf and len(buf) >= buf[0] * 4:
+                    n = buf[0] * 4
+                    if n == 0:
+                        raise ValueError("zero-size InSim packet")
+                    pkt, buf = buf[:n], buf[n:]
+                    if pkt == KEEPALIVE:
+                        sock.sendall(KEEPALIVE)
+                    else:
+                        self.insim_in.append((time.time(), pkt))
+        except Exception as e:
+            log("insim reader:", repr(e))
+        finally:
+            if self.insim is sock:
+                self.insim = None
+            sock.close()
+            log("insim disconnected")
+
     def _freezer(self):
         while True:
             time.sleep(0.02)
@@ -155,19 +202,20 @@ class Core:
             self.outsim.append((time.time(), data))
 
 
-_cmds = {"mod": None, "mtime": 0}
+RELOADED = ["insim", "cmds"]  # hot-reloaded modules, dependencies first
+_mods = {"mods": None, "mtimes": None}
 
 
 def cmds():
-    path = os.path.join(HERE, "cmds.py")
-    mt = os.path.getmtime(path)
-    if _cmds["mod"] is None:
-        _cmds["mod"] = importlib.import_module("cmds")
-    elif mt != _cmds["mtime"]:
-        _cmds["mod"] = importlib.reload(_cmds["mod"])
-        log("reloaded cmds.py")
-    _cmds["mtime"] = mt
-    return _cmds["mod"]
+    """The cmds module, reloaded (with its helpers) whenever one of their files changes."""
+    mt = [os.path.getmtime(os.path.join(HERE, n + ".py")) for n in RELOADED]
+    if _mods["mods"] is None:
+        _mods["mods"] = [importlib.import_module(n) for n in RELOADED]
+    elif mt != _mods["mtimes"]:
+        _mods["mods"] = [importlib.reload(m) for m in _mods["mods"]]
+        log("reloaded", ", ".join(RELOADED))
+    _mods["mtimes"] = mt
+    return _mods["mods"][-1]
 
 
 class Handler(socketserver.StreamRequestHandler):
