@@ -195,3 +195,12 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   input, wheels follow (Ackermann); survives respawn. The second car copy at E+0x450 does nothing.
   Same offset on XRT (36), FZ5 (36), BF1 (20), UF1 (30), FOX (20). 11 setup copies exist in memory
   (templates, saved setups). The garage also writes it, so lfstweak only writes it while set.
+- **Tyre heat/wear (still open)**: the per-wheel values in the car object follow tyre temperature but
+  are recomputed every frame from hidden state (writes overwritten): the triples (~0.0085, ~24400-25500)
+  per wheel block line up with the F9 inner/middle/outer readings tyre by tyre (front-right gradient
+  47/43/38 C <-> 25413/25261/25129), but not linearly; E-0x13C4/-0x13C0 (+0x540 per wheel) and
+  E-0x1730 (+0x540, rises even when parked) are also derived. Ruled out as the stored temperature:
+  f32 C, f32 K, f64 C, f64 K among changing values; a heap block of smooth increasing sequences around
+  0x2A76F000 is a lookup table. Wear: no per-wheel value that only moves while driving was found in the
+  car object (+-0x8000). Next idea: the tyre state may live in a separate heap object referenced by a
+  pointer from the wheel block; follow pointers out of the wheel blocks.
