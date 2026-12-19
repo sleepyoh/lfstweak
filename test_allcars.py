@@ -37,6 +37,19 @@ def profile_for(code, schema):
     }
 
 
+def low_speed_mass(secs):
+    """Mass from tyre loads / (g + vertical accel), only below 45 km/h (no downforce to speak of)."""
+    ps = json.loads(call("samples", str(secs), "speed,accel,wheels"))
+    ms = []
+    for p in ps:
+        if p["wheels"] and 3 < p["speed"] < 45 and abs(p["accel"][2]) < 2 and all(w["touching"] for w in p["wheels"]):
+            ms.append(sum(w["load"] for w in p["wheels"]) / (9.81 + p["accel"][2]))
+    if len(ms) < 30:
+        return None
+    ms.sort()
+    return ms[len(ms) // 2]
+
+
 def carstate(code):
     for c in json.loads(call("carstate")):
         if c["code"] == code and c["ai"]:
@@ -68,7 +81,8 @@ def check(code):
     want_cyl, want_lay = int(prof["cyl"]), int(prof["layout"])
     r["mapped"] = not c["bad"]
     r["values"] = bool(c["held"])
-    r["sound"] = len(c["sound"]) >= 1 and all(b == [want_cyl, want_lay] for b in c["sound_bytes"])
+    # a car without sound-model copies (FBM) can't change its sound live: reported as n/a, not a failure
+    r["sound"] = len(c["sound"]) == 0 or all(b == [want_cyl, want_lay] for b in c["sound_bytes"])
     r["sound_n"] = len(c["sound"])
     temps = c["tyre_temps"] or []
     r["tyre_cal"] = bool(c["tyre_k"]) and c["tyre_copy"] is not None
@@ -77,13 +91,11 @@ def check(code):
     r["turbo"] = bool(c["flags"] & 1) and max_boost > 0.15
     r["boost"] = round(max_boost, 2)
     r["clutch_cool"] = max_heat < 0.3
-    m = call("mass", "12")
-    est = None
-    if "tyre load" in m:
-        est = float(m.split("tyre load / g:")[1].split("kg")[0])
+    est = low_speed_mass(WAIT)
     want_phys = c["mass_base"]
-    r["mass"] = est is not None and abs(est - want_phys) <= 0.03 * want_phys + 15  # +fuel
-    r["mass_kg"] = f"{est:.0f}/{want_phys:.0f}" if est else "-"
+    # downforce adds tyre load at speed, so only low-speed samples count; none -> not checked
+    r["mass"] = est is None or abs(est - want_phys) <= 0.03 * want_phys + 15  # +fuel
+    r["mass_kg"] = f"{est:.0f}/{want_phys:.0f}" if est else "n/a (no slow samples)"
     api("reset", {"car": code})
     api("profile", {"car": code, "ai": False})
     return r

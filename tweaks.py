@@ -349,9 +349,11 @@ def find_sound_copies(m, e, st, find_bytes):
     engine's +0x0C value. Excludes the engine object itself and LFS.exe's data (demo car blocks)."""
     disp = struct.pack("<f", st[DISP])
     nxt = struct.pack("<f", st[BOOST])  # stock +0x0C: our turbo setting may have changed the live one
+    exe = [(a, b) for a, b, perms, path in m.maps() if path.lower().endswith("lfs.exe")]
+    exe_lo, exe_hi = (min(a for a, _ in exe), max(b for _, b in exe) + 0x2000000) if exe else (0, 0)
     out = []
     for a in find_bytes(m, disp, writable=True):
-        if a == e + DISP or a >= 0x70000000:
+        if a == e + DISP or exe_lo <= a < exe_hi:  # exe_hi covers .data/.bss after the last mapping
             continue
         if m.read(a - 4, 4) == SIG_BYTES:  # that's an engine object (this or another car), not sound
             continue
@@ -441,3 +443,16 @@ def tyre_targets(cur, fresh, ks, temp_c=None, nowear=False):
         dev = max(abs(a - b) / max(1e-9, abs(b)) for a, b in zip(cv, new))
         out.append(struct.pack(f"<{TYRE_LEN // 4}f", *new) if dev > 0.004 else None)
     return out
+
+
+def tyres_uniform(tyres, tol=0.004):
+    """Just after a spawn every tyre element has the same temperature (heat/tread ratio identical
+    within a wheel). After driving they differ. Used to only calibrate on genuinely fresh tyres,
+    whatever temperature they start at (race cars start pre-warmed)."""
+    for b in tyres:
+        f = struct.unpack(f"<{TYRE_LEN // 4}f", b)
+        r = [f[j * 9 + 2 * t + 1] / f[j * 9 + 2 * t] for j in range(TYRE_ELEMS) for t in range(3)]
+        lo, hi = min(r), max(r)
+        if hi - lo > tol * hi:
+            return False
+    return True

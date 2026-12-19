@@ -469,16 +469,12 @@ def capture_air(reg, st, pkts):
     airs_outsim = [w["air"] for w in p["wheels"]]
     if max(airs_outsim) - min(airs_outsim) > 2:
         return  # tyres not evenly cold: keep the model's earlier calibration
-    ambient = reg.get("ambient") or 99
-    if max(airs_outsim) > ambient + 2:
-        return  # evenly warm (e.g. rejoin after driving), not cold: would calibrate wrong
-    prev = reg.setdefault("tyre_k_air", {}).get(rec.get("code"))
-    if prev is not None and max(airs_outsim) > prev + 1 and reg.get("tyre_k_model", {}).get(rec.get("code")):
-        rec["tyre_k"] = reg["tyre_k_model"][rec["code"]]
-        return  # keep the model's calibration from colder tyres
     tyres = T.read_tyres(m, rec["e"])
     if not tyres:
         return
+    if not T.tyres_uniform(tyres):
+        return  # not a fresh, even set (e.g. warm tyres kept through a pit stop): keep the old calibration
+    reg.setdefault("tyre_k_air", {})
     airs = [0.0] * 4
     for i, b in enumerate(T.OUTSIM_TO_BLOCKS):
         airs[b] = float(airs_outsim[i])
