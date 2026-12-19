@@ -34,6 +34,7 @@ SUMMARY_RULES = {
     0x68: math.log2(435.2 / 569.4),    # peak torque rad/s
 }
 PEAK_TORQUE_X4 = 0x34
+POWER_SCALED = (0x44, -0x0C, -0x08, 0x5C, 0x64, PEAK_TORQUE_X4)  # x power factor: verified, curve x1.500 at every rpm
 MASS_PARTS = (0x27C, 0x280, 0x298)  # engine mass parts, each x k
 
 F32_OFFSETS = sorted({IDLE, DISP, TORQUE_PER_CC, REV, *SIZE_RULES, *SUMMARY_RULES, PEAK_TORQUE_X4,
@@ -70,6 +71,8 @@ PARAMS = {
             "stock": lambda st: st[REV] * RADS_TO_RPM, "min": lambda s: s * 0.5, "max": lambda s: min(25000, s * 2)},
     "idle": {"label": "Idle", "unit": "rpm", "step": 50,
              "stock": lambda st: st[IDLE] * RADS_TO_RPM, "min": lambda s: 400, "max": lambda s: 3000},
+    "power": {"label": "Power", "unit": "%", "step": 1,
+              "stock": lambda st: 100.0, "min": lambda s: 25, "max": lambda s: 400},
     "mass": {"label": "Weight", "unit": "kg", "step": 5,
              "stock": lambda st: st[MASS_DISPLAY], "min": lambda s: s * 0.3, "max": lambda s: s * 3},
 }
@@ -91,6 +94,10 @@ def compute(st, tweaks):
     for off, p in {**SIZE_RULES, **SUMMARY_RULES}.items():
         w[off] = st[off] * k ** p
     w[PEAK_TORQUE_X4] = st[PEAK_TORQUE_X4] * k ** SUMMARY_RULES[0x64]  # stays 4 x peak torque
+    # power %: the whole torque curve x p (torque scale and both friction terms), rpm character kept
+    pw = tweaks.get("power", 100.0) / 100
+    for off in POWER_SCALED:
+        w[off] *= pw
     w[DISP] = st[DISP] * k
     dmass = 0.0
     for p in MASS_PARTS:

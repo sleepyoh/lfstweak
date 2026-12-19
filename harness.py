@@ -57,6 +57,9 @@ def rebuild(car, track="BL1"):
     say(f"/car {car}")
     say("/ai", 3)
     for _ in range(6):
+        if "DIALOG" in call("game", "0"):
+            call("key", "esc")  # a stray LFS dialog (e.g. chat entry) blocks /ready
+            time.sleep(1)
         say("/ready", 5)  # starts the race from the single player setup screen
         if racing():
             break

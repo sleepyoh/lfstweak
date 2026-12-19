@@ -123,3 +123,23 @@ all physics fields exact, torque curve within ~0.1% (bin noise). Summaries +0x5C
 0.1-0.26% (power-law fit). **+0x2C8 / +0x2CC (= 100 x +0x2C8) are not scaled by `size`**: LFS adds
 ~0.0979 per kg of added engine mass on the XFG (201.226 -> 207.287 for +61.9 kg), so probably a
 moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule or per-car calibration.
+
+## Session 2026-12-19 (later): mass, power, idle, clutch, brakes
+
+- **Physics mass = E-0x1970** (copy at E-0x19B8) = display mass E+0x29C + 70 kg driver; checked on
+  XFG XRG FBM FZ5 RB4 UF1 LX6. E-0x1CD8 = base + fuel, recomputed every frame. Writing E-0x1970
+  live changes the physics mass at once (OutSim tyre loads: 1012 -> 1395 kg for base 1400).
+  E+0x29C alone does nothing (display/summary only). Mass check: `mass` command
+  (median of tyre load / (g + vertical accel), ~±0.5%).
+- **Power %**: scaling E+0x44 (torque scale) and the friction terms E-0x0C, E-0x08 by p scales the
+  measured torque curve by exactly p at every rpm (x1.500 from 4000 to 7500 rpm).
+- **Idle E-0x04**: live edit works; stationary rpm = ~0.93 x the idle value (stock 1000 -> 950).
+- **Clutch**: no clutch slip on the XFG up to ~500 Nm (engine vs driven-wheel speed ratio constant
+  to 0.1%). The earlier "slips at 288 Nm" was tyre wheelspin. Not a limit in the tool's size range.
+- **Brakes**: max brake torque per wheel at E-0x1750, E-0x1210 (front), E-0xCD0, E-0x790 (rear),
+  0x540 apart (wheel blocks); copies at E+0x1640 (front) / E+0x131C (rear). FZ50 1610/830, XFG 270
+  all round. Garage setup already sets brake strength, so not a tweak yet.
+- **Car position** E-0x140 (3 x i32, 1 m = 65536) matches IS_MCI: used to map engine objects to PLIDs.
+- InSim: `/ready` starts a single-player race from setup; a stray "Enter message" dialog can block
+  it (STA flag DIALOG): IS_SCH Escape closes it. IS_AIC takes over an AI car (throttle/brake work);
+  `reset_inputs` leaves it parked and `stop_control` switches the engine off: the AI doesn't resume.

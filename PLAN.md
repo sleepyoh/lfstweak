@@ -26,35 +26,27 @@ LFS build. This tool finds its data by signature instead, so it should survive s
 | Feature | Status |
 |---|---|
 | Memory access, scanner, dump/search tools | done |
-| InSim link, AI-driven hands-off tests (`verify_size.py`) | done |
-| OutSim telemetry + torque curve (`curve`) | done |
-| Find engine objects (`engines`) | done |
-| Rev limit, live | done, verified on track |
-| Engine size, live, any car (`size`) | verified hands-off at 1.95 L (`verify_size.py`): physics fields exact, torque curve matches LFS's own build. Gaps: +0x2C8/+0x2CC inertia (~3%), summaries ~0.2% |
-| Engine size via definition block (demo cars) | done, verified |
-| Car weight | field found (total + parts), live effect not verified |
-| Clutch capacity | not found; needed so big engines don't slip |
-| Cylinders / layout | fields found (u8 cyl, u8 layout); physics/sound effect untested |
-| Tweak UI | not started |
-| Saved per-car profiles, auto re-apply | not started |
+| InSim link, AI-driven hands-off tests (`verify_size.py`, `harness.py`) | done |
+| OutSim telemetry, torque curve, mass from tyre loads | done |
+| Engine size (`size`) | verified against LFS's own build (fields exact, curve within ~0.1%) |
+| Rev limit | verified (earlier on track) |
+| Idle | verified live (AI parked via IS_AIC) |
+| Power % | verified: curve x exactly p |
+| Weight | verified: physics mass from tyre loads |
+| Car registry: engine object -> PLID by position, rebuild detection | done |
+| Per-car profiles, auto re-apply after rebuild | done (profiles.json) |
+| Web UI (daemon, port 8099) | done: sliders, profiles, measured curves, live telemetry |
+| Clutch | not needed (no slip up to ~500 Nm) |
+| Player's own car | mapping logic same as AI; not yet tested with a joined player |
 
 ## Next steps
 
-1. **`size` leftovers:** scale +0x2C8/+0x2CC with the added engine mass (needs the rule for other
-   cars: try a second car through `verify_size.py`), and run it on a non-demo car if possible.
-2. **Verify live weight, hands-off:** AI car + IS_AIC (full throttle, fixed gear) for a pull at stock
-   and changed total mass; compare acceleration against torque at the same rpm (OutSim gives both).
-3. **Find clutch capacity:** XFG holds 250 Nm and slips at 288 Nm. Bracket it with live
-   torque steps, then search for a static value in that range near the car object.
-4. **Cylinders/layout:** test the u8 fields in the engine object and in the (probable) engine
-   sound buffer; check what changes (sound, mass, torque).
-5. **Engine-to-car mapping:** tell which engine object belongs to the player's car (name nearby,
-   or match OutSim rpm against each engine's state).
-6. **Tweak UI:** local web page served by the daemon (no Tk on this system). Pick car, sliders for
-   engine size/rev limit/idle/weight, live torque curve from OutSim.
-7. **Profiles:** save tweaks per car (JSON), re-apply automatically when LFS rebuilds a car
-   (rejoining the track, restarting LFS).
-8. **Robustness:** re-find everything by signature after LFS updates; keep the offset table in one
-   place; refuse to write when a signature check fails.
+1. Test with the player's own car (join race from setup), then with you driving.
+2. Inertia fields +0x2C8/+0x2CC (engine mass x r^2): scale with engine mass delta.
+3. More tweaks worth finding: tyre grip, downforce, engine inertia (rev response), turbo boost,
+   steering lock beyond the garage limit, brake torque beyond the garage limit.
+4. Launcher: one command that starts the daemon and opens the UI.
+5. Robustness: signature checks are in place (layout check before any write); keep offsets in
+   tweaks.py only.
 
 Out of scope: multiplayer, anything to do with unlocking or licensed content.

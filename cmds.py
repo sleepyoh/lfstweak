@@ -461,14 +461,23 @@ def cmd_game(core, args, pos, kw):
     time.sleep(0.2)
     st = pump(core)
     n = int(pos[0]) if pos else 15
-    lines = [game_summary(st), "--- recent events"]
-    for d in st.get("log", [])[-n:]:
+    lines = [game_summary(st)]
+    if n:
+        lines.append("--- recent events")
+    for d in (st.get("log", [])[-n:] if n else []):
         extra = {k: v for k, v in d.items() if k not in ("type", "reqi", "t", "flag_names", "flags")}
         lines.append(f"{time.strftime('%H:%M:%S', time.localtime(d['t']))} {d['type']} {extra}")
     return "\n".join(lines)
 
 
 VIEWS = {"follow": 0, "heli": 1, "cam": 2, "driver": 3, "custom": 4}
+
+
+def cmd_key(core, args, pos, kw):
+    """key CHAR|esc|enter: press a key in LFS"""
+    k = {"esc": 27, "enter": 13}.get(pos[0].lower(), pos[0])
+    core.insim_send(insim.sch(k))
+    return "ok"
 
 
 def cmd_view(core, args, pos, kw):
@@ -503,7 +512,7 @@ def cmd_aii(core, args, pos, kw):
 
 
 INSIM_CMDS = {"insim": cmd_insim, "say": cmd_say, "players": cmd_players, "game": cmd_game,
-              "view": cmd_view, "aic": cmd_aic, "aii": cmd_aii}
+              "view": cmd_view, "aic": cmd_aic, "aii": cmd_aii, "key": cmd_key}
 
 
 # ---------------------------------------------------------------- dispatch
@@ -606,6 +615,16 @@ def handle(core, argv):
         return set_engine(core, int(pos[0]), pos[1], pos[2])
     if cmd == "tel":
         return tel(core)
+    if cmd == "samples":  # JSON telemetry for experiment scripts: samples SECS [field,field,...]
+        import json
+        fields = pos[1].split(",") if len(pos) > 1 else ["t", "gear", "rpm", "speed", "throttle", "clutch", "torque"]
+        now = time.time()
+        out = []
+        for t, d in list(core.outsim):
+            if now - t <= float(pos[0]) and (p := parse_outsim(d)):
+                p["t"] = t
+                out.append({f: p.get(f) for f in fields})
+        return json.dumps(out)
     if cmd == "mass":
         r = mass_estimate(core, float(pos[0]) if pos else 30.0)
         if not r:

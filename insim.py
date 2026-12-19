@@ -11,7 +11,7 @@ import time
 INSIM_VERSION = 10
 
 # packet types
-ISP = dict(ISI=1, VER=2, TINY=3, SMALL=4, STA=5, SCC=8, CPP=9, MSO=11, MST=13, RST=17, NCN=18,
+ISP = dict(ISI=1, VER=2, TINY=3, SMALL=4, STA=5, SCH=6, SCC=8, CPP=9, MSO=11, MST=13, RST=17, NCN=18,
            CNL=19, NPL=21, PLP=22, PLL=23, LAP=24, MCI=38, MSX=39, ACR=55, CIM=64, AIC=68, AII=69)
 ISP_NAME = {v: k for k, v in ISP.items()}
 TINY = dict(NONE=0, VER=1, CLOSE=2, PING=3, REPLY=4, SST=7, REN=11, CLR=12, NPL=14, MCI=17, RST=19)
@@ -59,6 +59,12 @@ def mst(text):
     if len(b) > 63:
         raise ValueError("message longer than 63 bytes")
     return _pkt(ISP["MST"], 0, 0, struct.pack("64s", b))
+
+
+def sch(char, shift=False, ctrl=False):
+    """Press a key in LFS (single character; as if typed on the keyboard)."""
+    c = ord(char) if isinstance(char, str) else char
+    return _pkt(ISP["SCH"], 0, 0, bytes([c, (1 if shift else 0) | (2 if ctrl else 0), 0, 0]))
 
 
 def scc(plid, cam=255):
