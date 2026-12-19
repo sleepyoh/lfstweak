@@ -1,2 +1,5 @@
 __pycache__/
 *.log
+profiles.json
+curves.json
+*.tmp

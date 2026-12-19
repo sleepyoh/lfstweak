@@ -1,0 +1,159 @@
+"""Tweak model: what can be changed on a car, and how, always computed from the car's stock values.
+
+A car on track has a heap "car object"; E is the address of its engine block inside it, found by
+signature (cmds.find_engines). All offsets below are from E and were verified on LFS 0.8D
+(NOTES.md). Applying tweaks = computing every value from stock and writing them, so applying the
+same tweaks twice is harmless and applying {} restores stock.
+"""
+import json
+import math
+import os
+import struct
+import time
+
+RADS_TO_RPM = 30 / math.pi
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROFILES = os.path.join(HERE, "profiles.json")
+
+# ---------------------------------------------------------------- offsets from E
+IDLE, SIG, DISP, CYL, LAYOUT, TORQUE_PER_CC, REV = -0x04, 0x00, 0x04, 0x08, 0x09, 0x18, 0x24
+POS = -0x140             # 3 x i32, 1 m = 65536: car position (matches IS_MCI)
+MASS_DISPLAY = 0x29C     # total mass as LFS shows it (no driver); not read by the physics
+MASS_BASE = (-0x1970, -0x19B8)  # physics mass = display mass + driver; -0x1970 drives the live mass
+MASS_LIVE = -0x1CD8      # base + fuel, recomputed by LFS every frame (read only)
+DRIVER_KG = 70.0
+
+# What LFS changes when it builds an engine with displacement x k: offset -> exponent of k
+# (XFG 1.3 vs LFS's 2.6 L and 1.95 L builds: exact)
+SIZE_RULES = {-0x0C: 2, -0x08: 5 / 3, 0x44: 1, 0x4C: -1 / 3, 0x50: -1 / 3, 0x6C: 5 / 3}
+# Peak power/torque summaries: power-law fits to the k = 2 build (within ~0.3% at k = 1.5)
+SUMMARY_RULES = {
+    0x5C: math.log2(126595 / 85603),   # peak power W
+    0x60: math.log2(562.9 / 736.3),    # peak power rad/s
+    0x64: math.log2(249.61 / 129.66),  # peak torque Nm
+    0x68: math.log2(435.2 / 569.4),    # peak torque rad/s
+}
+PEAK_TORQUE_X4 = 0x34
+MASS_PARTS = (0x27C, 0x280, 0x298)  # engine mass parts, each x k
+
+F32_OFFSETS = sorted({IDLE, DISP, TORQUE_PER_CC, REV, *SIZE_RULES, *SUMMARY_RULES, PEAK_TORQUE_X4,
+                      *MASS_PARTS, MASS_DISPLAY, *MASS_BASE})
+
+
+def rf32(m, addr):
+    return struct.unpack("<f", m.read(addr, 4))[0]
+
+
+def read_stock(m, e):
+    st = {off: rf32(m, e + off) for off in F32_OFFSETS}
+    b = m.read(e + CYL, 2)
+    st["cyl"], st["layout"] = b[0], b[1]
+    return st
+
+
+def check_layout(st):
+    """True if these stock values look like an engine + car object as we know it."""
+    return (abs(st[PEAK_TORQUE_X4] - 4 * st[0x64]) < 0.01 * st[0x64]
+            and abs(st[0x44] - st[TORQUE_PER_CC] * st[DISP]) < 0.01 * st[0x44]
+            and 0 < st[0x60] < 3000 and 0 < st[0x68] < 3000
+            and 100 < st[MASS_DISPLAY] < 5000
+            and all(0 < st[p] < st[MASS_DISPLAY] for p in MASS_PARTS)
+            and all(abs(st[b] - st[MASS_DISPLAY] - DRIVER_KG) < 0.5 for b in MASS_BASE))
+
+
+# ---------------------------------------------------------------- parameters
+# key: (label, unit, stock value from stock dict, min, max, step)
+PARAMS = {
+    "size": {"label": "Engine size", "unit": "cc", "step": 10,
+             "stock": lambda st: st[DISP], "min": lambda s: max(50, s * 0.25), "max": lambda s: min(12000, s * 4)},
+    "rev": {"label": "Rev limit", "unit": "rpm", "step": 50,
+            "stock": lambda st: st[REV] * RADS_TO_RPM, "min": lambda s: s * 0.5, "max": lambda s: min(25000, s * 2)},
+    "idle": {"label": "Idle", "unit": "rpm", "step": 50,
+             "stock": lambda st: st[IDLE] * RADS_TO_RPM, "min": lambda s: 400, "max": lambda s: 3000},
+    "mass": {"label": "Weight", "unit": "kg", "step": 5,
+             "stock": lambda st: st[MASS_DISPLAY], "min": lambda s: s * 0.3, "max": lambda s: s * 3},
+}
+
+
+def schema(st):
+    out = {}
+    for k, p in PARAMS.items():
+        s = p["stock"](st)
+        out[k] = {"label": p["label"], "unit": p["unit"], "step": p["step"], "stock": s,
+                  "min": p["min"](s), "max": p["max"](s)}
+    return out
+
+
+def compute(st, tweaks):
+    """f32 values to write for these tweaks, from stock. Returns ({offset: value}, info)."""
+    w = {}
+    k = tweaks.get("size", st[DISP]) / st[DISP]
+    for off, p in {**SIZE_RULES, **SUMMARY_RULES}.items():
+        w[off] = st[off] * k ** p
+    w[PEAK_TORQUE_X4] = st[PEAK_TORQUE_X4] * k ** SUMMARY_RULES[0x64]  # stays 4 x peak torque
+    w[DISP] = st[DISP] * k
+    dmass = 0.0
+    for p in MASS_PARTS:
+        w[p] = st[p] * k
+        dmass += st[p] * (k - 1)
+    mass = tweaks.get("mass", st[MASS_DISPLAY] + dmass)
+    w[MASS_DISPLAY] = mass
+    for b in MASS_BASE:
+        w[b] = mass + DRIVER_KG
+    w[REV] = tweaks.get("rev", st[REV] * RADS_TO_RPM) / RADS_TO_RPM
+    w[IDLE] = tweaks.get("idle", st[IDLE] * RADS_TO_RPM) / RADS_TO_RPM
+    info = {"peak_torque": w[0x64], "peak_power_kw": w[0x5C] / 1000, "mass": mass,
+            "peak_power_rpm": w[0x60] * RADS_TO_RPM, "peak_torque_rpm": w[0x68] * RADS_TO_RPM}
+    return w, info
+
+
+def write(m, e, values):
+    for off, v in values.items():
+        m.write(e + off, struct.pack("<f", v))
+
+
+def matches(m, e, values, tol=1e-4):
+    """Does memory still hold these values (i.e. it's the object we wrote, not a rebuild)?"""
+    for off in (DISP, 0x44, REV, MASS_DISPLAY):
+        if off in values:
+            v = values[off]
+            if abs(rf32(m, e + off) - v) > tol * max(1.0, abs(v)):
+                return False
+    return True
+
+
+def position(m, e):
+    return tuple(v / 65536 for v in struct.unpack("<3i", m.read(e + POS, 12)))
+
+
+# ---------------------------------------------------------------- profiles
+def load_profiles():
+    try:
+        with open(PROFILES) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def save_profiles(profiles):
+    tmp = PROFILES + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(profiles, f, indent=2, sort_keys=True)
+    os.replace(tmp, PROFILES)
+
+
+def clean(tweaks, st):
+    """Keep only known params that differ from stock, clamped to their range."""
+    out = {}
+    sch = schema(st)
+    for key, v in tweaks.items():
+        if key not in sch or v is None:
+            continue
+        v = min(max(float(v), sch[key]["min"]), sch[key]["max"])
+        if abs(v - sch[key]["stock"]) > 1e-6 * max(1.0, abs(v)):
+            out[key] = v
+    return out
+
+
+def stamp():
+    return time.strftime("%Y-%m-%d %H:%M:%S")

@@ -27,10 +27,9 @@ HELP = """commands:
   dump ADDR [LEN] | str TEXT [wide] | bytes HEX
   engines                       find all engine objects
   eng N FIELD VALUE             set a field on engine N (fields: idle rev disp cyl layout)
-  size N CC                     live engine size for engine N, relative to stock: torque, friction,
-                                rev character, peak summaries and engine mass, like an LFS rebuild
   tel                           latest OutSim telemetry
   curve [SECS]                  torque curve from the last SECS of OutSim (default 60)
+  mass [SECS]                   mass the physics uses, from OutSim tyre loads/forces (default 30)
 InSim (LFS launched with /insim=29999):
   insim                         connect, show version and game state
   say TEXT                      type a chat message or /command into LFS (e.g. say /ai)
@@ -43,6 +42,11 @@ InSim (LFS launched with /insim=29999):
 
 
 # ---------------------------------------------------------------- helpers
+def log_app(*a):
+    from lfstweak import log
+    log(*a)
+
+
 def parse_num(s, typ):
     s = str(s)
     return float(s) if typ.startswith("f") else int(s, 0)
@@ -272,92 +276,6 @@ def engines_table(core):
     return "\n".join(lines)
 
 
-# What LFS changes when it rebuilds an engine with displacement x k: offset from E -> exponent
-# of k. From XFG 1.3 L vs LFS's own 2.6 L build (NOTES.md, session 2026-12-14).
-SIZE_RULES = {
-    -0x0C: 2,          # friction-ish
-    -0x08: 5 / 3,      # friction-ish
-    0x44: 1,           # torque scale (= f14 * disp)
-    0x4C: -1 / 3,      # rev character
-    0x50: -1 / 3,      # rev character
-    0x6C: 5 / 3,
-}
-# Summary fields (peak power/torque and their rpm). LFS computes these from the curve; we
-# only have one data point (k = 2), so these are power-law fits to it, not exact for other k.
-SUMMARY_RULES = {
-    0x5C: math.log2(126595 / 85603),   # peak power W
-    0x60: math.log2(562.9 / 736.3),    # peak power rad/s
-    0x64: math.log2(249.61 / 129.66),  # peak torque Nm
-    0x68: math.log2(435.2 / 569.4),    # peak torque rad/s
-}
-PEAK_TORQUE_X4 = 0x34  # = 4 x peak torque (XFG and FZ50 both)
-# Engine mass parts in the car object (static), each x k; the total gets the sum of the deltas.
-MASS_PARTS = (0x27C, 0x280, 0x298)
-MASS_TOTAL = 0x29C
-SIZE_OFFSETS = (*SIZE_RULES, *SUMMARY_RULES, PEAK_TORQUE_X4, *MASS_PARTS, MASS_TOTAL)
-
-
-def rf32(m, addr):
-    return struct.unpack("<f", m.read(addr, 4))[0]
-
-
-def wf32(m, addr, v):
-    m.write(addr, to_bytes("f32", float(v)))
-
-
-def originals(core, m, e):
-    """Stock values of an engine object, captured the first time we touch it, and again
-    if LFS rebuilt it in place (displacement no longer what we last left there)."""
-    orig = core.state.setdefault("orig", {})
-    o = orig.get(e)
-    if o is not None:
-        # what we last left in memory (stock, or our last size write)
-        want = o.get("written", {0x04: o["disp"], 0x44: o["raw"][0x44]})
-        if any(abs(rf32(m, e + off) - v) > 1e-4 * abs(v) for off, v in want.items()):
-            o = None
-    if o is None:
-        o = {name: read_field(m, e, name) for name in ENGINE_FIELDS}
-        o["raw"] = {off: rf32(m, e + off) for off in SIZE_OFFSETS}
-        orig[e] = o
-    return o
-
-
-def check_size_sig(m, e, o):
-    """Refuse to write unless the stock values look like an engine + car object as we know it."""
-    r = o["raw"]
-    ok = (abs(r[PEAK_TORQUE_X4] - 4 * r[0x64]) < 0.01 * r[0x64]        # +0x34 = 4 x peak torque
-          and abs(r[0x44] - o["inertia"] * o["disp"]) < 0.01 * r[0x44]  # torque scale = +0x18 x disp
-          and 0 < r[0x60] < 3000 and 0 < r[0x68] < 3000
-          and all(0 < r[p] < r[MASS_TOTAL] for p in MASS_PARTS)
-          and 100 < r[MASS_TOTAL] < 5000)
-    if not ok:
-        raise ValueError(f"engine at {e:08x} doesn't match the known layout; not writing")
-
-
-def set_size(core, idx, new_disp):
-    """Emulate LFS rebuilding the engine with a different displacement (see SIZE_RULES)."""
-    m = core.attach()
-    engs = core.state.get("engines") or find_engines(m)
-    e = engs[idx]
-    o = originals(core, m, e)
-    check_size_sig(m, e, o)
-    r = o["raw"]
-    k = float(new_disp) / o["disp"]
-    for off, p in {**SIZE_RULES, **SUMMARY_RULES}.items():
-        wf32(m, e + off, r[off] * k ** p)
-    wf32(m, e + PEAK_TORQUE_X4, 4 * r[0x64] * k ** SUMMARY_RULES[0x64])
-    dmass = sum(r[p] * (k - 1) for p in MASS_PARTS)
-    for p in MASS_PARTS:
-        wf32(m, e + p, r[p] * k)
-    wf32(m, e + MASS_TOTAL, r[MASS_TOTAL] + dmass)
-    wf32(m, e + ENGINE_FIELDS["disp"][0], new_disp)
-    o["written"] = {off: rf32(m, e + off) for off in (0x04, 0x44)}
-    return (f"engine {idx}: {o['disp']:.0f} -> {float(new_disp):.0f} cc (x{k:.3f})\n"
-            f"  est. peak {r[0x64] * k ** SUMMARY_RULES[0x64]:.1f} Nm, "
-            f"{r[0x5C] * k ** SUMMARY_RULES[0x5C] / 1000:.1f} kW; "
-            f"mass {r[MASS_TOTAL]:.1f} -> {r[MASS_TOTAL] + dmass:.1f} kg")
-
-
 def set_engine(core, idx, name, value):
     m = core.attach()
     engs = core.state.get("engines") or find_engines(m)
@@ -369,22 +287,66 @@ def set_engine(core, idx, name, value):
 
 
 # ---------------------------------------------------------------- OutSim
+G = 9.81
+
+
 def parse_outsim(d):
-    """OutSim2 with Opts 1ff (280 bytes)."""
+    """OutSim2 with Opts 1ff (280 bytes; layout in LFS docs/OutSimPack.txt)."""
     if len(d) < 112 or d[:4] != b"LFST":
         return None
     vel = struct.unpack_from("<3f", d, 48)
-    return {
+    p = {
         "time": struct.unpack_from("<I", d, 8)[0],
+        "heading": struct.unpack_from("<f", d, 24)[0],
+        "pitch": struct.unpack_from("<f", d, 28)[0],
+        "roll": struct.unpack_from("<f", d, 32)[0],
+        "vel": vel,
         "speed": math.sqrt(sum(v * v for v in vel)) * 3.6,
         "accel": struct.unpack_from("<3f", d, 36),
+        "pos": tuple(v / 65536 for v in struct.unpack_from("<3i", d, 60)),
         "throttle": struct.unpack_from("<f", d, 72)[0],
         "brake": struct.unpack_from("<f", d, 76)[0],
+        "steer": struct.unpack_from("<f", d, 80)[0],
         "clutch": struct.unpack_from("<f", d, 84)[0],
         "gear": d[92] - 1,
         "rpm": struct.unpack_from("<f", d, 96)[0] * RADS_TO_RPM,
         "torque": struct.unpack_from("<f", d, 100)[0],
     }
+    if len(d) >= 272:
+        wheels = []
+        for i in range(4):  # rear left, rear right, front left, front right
+            w = struct.unpack_from("<7f4B2f", d, 112 + 40 * i)
+            wheels.append({"defl": w[0], "steer": w[1], "fx": w[2], "fy": w[3], "load": w[4],
+                           "angvel": w[5], "touching": w[9], "slip_ratio": w[11]})
+        p["wheels"] = wheels
+    return p
+
+
+def recent(core, secs):
+    now = time.time()
+    return [p for t, d in list(core.outsim) if now - t <= secs and (p := parse_outsim(d))]
+
+
+def mass_estimate(core, secs=30.0):
+    """Mass the physics is using, two ways, from the viewed car's OutSim:
+    total tyre load / g (averaged: vertical accel averages out), and tyre forward force / accel."""
+    ps = [p for p in recent(core, secs) if "wheels" in p and p["speed"] > 10]
+    if len(ps) < 50:
+        return None
+    # tyre loads carry m * (g + vertical accel); skip airborne/kerb samples
+    ml = [sum(w["load"] for w in p["wheels"]) / (G + p["accel"][2]) for p in ps
+          if all(w["touching"] for w in p["wheels"]) and abs(p["accel"][2]) < 3]
+    load = float(np.median(ml)) if ml else float("nan")
+    f, a = [], []
+    for p in ps:
+        v = np.array(p["vel"])
+        u = v / np.linalg.norm(v)
+        al = float(np.dot(p["accel"], u))
+        if abs(al) > 2 and abs(p["steer"]) < 0.05:  # hard straight-line accel/braking
+            f.append(sum(w["fy"] for w in p["wheels"]))
+            a.append(al)
+    fa = float(np.dot(f, a) / np.dot(a, a)) if len(a) > 20 else float("nan")
+    return {"load_kg": load, "force_kg": fa, "samples": len(ps), "accel_samples": len(a)}
 
 
 def tel(core):
@@ -642,10 +604,14 @@ def handle(core, argv):
         return engines_table(core)
     if cmd == "eng":
         return set_engine(core, int(pos[0]), pos[1], pos[2])
-    if cmd == "size":
-        return set_size(core, int(pos[0]), pos[1])
     if cmd == "tel":
         return tel(core)
+    if cmd == "mass":
+        r = mass_estimate(core, float(pos[0]) if pos else 30.0)
+        if not r:
+            return "not enough OutSim samples (is the car moving, viewed in driver view?)"
+        return (f"tyre load / g: {r['load_kg']:.1f} kg   tyre force / accel: {r['force_kg']:.1f} kg   "
+                f"({r['samples']} samples, {r['accel_samples']} hard accel/brake)")
     if cmd == "curve":
         return curve(core, float(pos[0]) if pos else 60.0)
     raise ValueError(f"unknown command {cmd!r} (try help)")

@@ -12,9 +12,9 @@ INSIM_VERSION = 10
 
 # packet types
 ISP = dict(ISI=1, VER=2, TINY=3, SMALL=4, STA=5, SCC=8, CPP=9, MSO=11, MST=13, RST=17, NCN=18,
-           CNL=19, NPL=21, PLP=22, PLL=23, LAP=24, MSX=39, ACR=55, CIM=64, AIC=68, AII=69)
+           CNL=19, NPL=21, PLP=22, PLL=23, LAP=24, MCI=38, MSX=39, ACR=55, CIM=64, AIC=68, AII=69)
 ISP_NAME = {v: k for k, v in ISP.items()}
-TINY = dict(NONE=0, VER=1, CLOSE=2, PING=3, REPLY=4, SST=7, REN=11, CLR=12, NPL=14, RST=19)
+TINY = dict(NONE=0, VER=1, CLOSE=2, PING=3, REPLY=4, SST=7, REN=11, CLR=12, NPL=14, MCI=17, RST=19)
 SMALL = dict(AII=11)
 
 # AI control inputs (AIInputVal.Input)
@@ -110,6 +110,14 @@ def parse(pkt):
         d.update(ucid=pkt[4], mode=CIM_MODES[mode] if mode < len(CIM_MODES) else mode, submode=pkt[6])
     elif typ == ISP["RST"]:
         d.update(laps=pkt[4], qual=pkt[5], nump=pkt[6], track=_cstr(pkt[8:14]))
+    elif typ == ISP["MCI"]:
+        cars = []
+        for i in range(pkt[3]):
+            node, lap, plid, position, info, _, x, y, z, speed, direction, heading, angvel = \
+                struct.unpack_from("<HHBBBBiiiHHHh", pkt, 4 + 28 * i)
+            cars.append({"plid": plid, "pos": (x / 65536, y / 65536, z / 65536),
+                         "speed": speed * 360 / 32768, "lap": lap, "position": position})
+        d.update(cars=cars)
     elif typ == ISP["AII"]:
         ang = struct.unpack_from("<3f", pkt, 4)
         heading, pitch, roll = struct.unpack_from("<3f", pkt, 16)
@@ -127,6 +135,7 @@ def update(state, pkt, t=None):
     """Fold one received packet into state (players, sta, cim, recent log, latest AII per PLID)."""
     d = parse(pkt)
     d["t"] = t or time.time()
+    state["seq"] = d["seq"] = state.get("seq", 0) + 1
     players = state.setdefault("players", {})
     typ = d["type"]
     if typ == "NPL" and d["nump"]:
@@ -144,6 +153,14 @@ def update(state, pkt, t=None):
         state["ver"] = d
     elif typ == "RST":
         state["rst"] = d
+    elif typ == "MCI":
+        # one MCI packet holds up to 16 cars; merge packets that arrive together
+        prev = state.get("mci")
+        if prev and d["t"] - prev["t"] < 0.05:
+            prev["cars"].update({c["plid"]: c for c in d["cars"]})
+        else:
+            state["mci"] = {"t": d["t"], "cars": {c["plid"]: c for c in d["cars"]}}
+        return d  # too frequent for the log
     elif typ == "AII":
         state.setdefault("aii", {})[d["plid"]] = d
     log = state.setdefault("log", [])

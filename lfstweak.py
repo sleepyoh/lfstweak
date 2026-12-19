@@ -12,6 +12,7 @@ insim.py); both are reloaded whenever they change, so they can be developed with
 """
 import collections
 import ctypes
+import http.server
 import importlib
 import json
 import os
@@ -32,6 +33,7 @@ INSIM_PORT = 29999
 LAUNCH = ["blacksail", "run", "Lfs", "LFS", "--", f"/insim={INSIM_PORT}"]
 EXE_NAME = "LFS.exe"
 OUTSIM_PORT = 30001
+HTTP_PORT = 8099  # tweak UI, http://127.0.0.1:8099/
 KEEPALIVE = bytes([1, 3, 0, 0])  # IS_TINY / TINY_NONE (Size byte = bytes / 4)
 
 
@@ -202,12 +204,12 @@ class Core:
             self.outsim.append((time.time(), data))
 
 
-RELOADED = ["insim", "cmds"]  # hot-reloaded modules, dependencies first
+RELOADED = ["insim", "tweaks", "cmds", "app"]  # hot-reloaded modules, dependencies first; last = entry
 _mods = {"mods": None, "mtimes": None}
 
 
 def cmds():
-    """The cmds module, reloaded (with its helpers) whenever one of their files changes."""
+    """The entry module (app: handle, tick, http), reloaded with its helpers whenever one changes."""
     mt = [os.path.getmtime(os.path.join(HERE, n + ".py")) for n in RELOADED]
     if _mods["mods"] is None:
         _mods["mods"] = [importlib.import_module(n) for n in RELOADED]
@@ -242,6 +244,52 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
 
+class WebHandler(http.server.BaseHTTPRequestHandler):
+    """Everything is answered by cmds.http(core, method, path, body) -> (status, type, bytes)."""
+
+    def _serve(self, method):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n else b""
+        try:
+            status, ctype, data = cmds().http(self.server.core, method, self.path, body)
+        except Exception as e:
+            import traceback
+            log(traceback.format_exc())
+            status, ctype, data = 500, "application/json", json.dumps({"error": repr(e)}).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self._serve("GET")
+
+    def do_POST(self):
+        self._serve("POST")
+
+    def log_message(self, *a):
+        pass
+
+
+def ticker(core):
+    """Calls cmds.tick(core) twice a second: InSim upkeep, watching for car rebuilds, profiles."""
+    while True:
+        time.sleep(0.5)
+        try:
+            with core.lock:
+                fn = getattr(cmds(), "tick", None)
+                if fn:
+                    fn(core)
+        except Exception:
+            import traceback
+            msg = traceback.format_exc()
+            if msg != getattr(core, "_last_tick_err", None):
+                log(msg)
+                core._last_tick_err = msg
+
+
 def daemon(no_launch):
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER: LFS stays our descendant
@@ -266,8 +314,13 @@ def daemon(no_launch):
             except ChildProcessError:
                 time.sleep(1)
     threading.Thread(target=reaper, daemon=True).start()
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), WebHandler)
+    web.daemon_threads = True
+    web.core = core
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    threading.Thread(target=ticker, args=(core,), daemon=True).start()
     log("serving on", SOCK)
-    print("lfstweak daemon serving on", SOCK, flush=True)
+    print("lfstweak daemon serving on", SOCK, "- tweak UI at", f"http://127.0.0.1:{HTTP_PORT}/", flush=True)
     try:
         srv.serve_forever()
     finally:

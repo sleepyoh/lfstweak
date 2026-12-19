@@ -1,0 +1,436 @@
+"""lfstweak app: car registry, profiles, the tick loop and the web API. Entry module of the daemon
+(it calls handle, tick and http here); low-level commands fall through to cmds.py.
+
+Registry: every engine object found in memory gets a record with its stock values. Records are
+matched to cars on track by position (IS_MCI), which gives the PLID, model and you/AI. Mapped cars
+get their model's profile applied (your car only, unless the profile says ai), recomputed from
+stock every time, and re-applied when LFS rebuilds the car.
+"""
+import hashlib
+import json
+import math
+import os
+import time
+import urllib.parse
+
+import cmds
+import insim
+import tweaks as T
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(HERE, "web")
+CURVES = os.path.join(HERE, "curves.json")
+SCAN_EVERY = 10.0      # s, background engine scan
+SCAN_AFTER_EVENT = 1.5  # s after a car joins/resets/race starts
+MCI_EVERY = 1.0
+MAP_RADIUS = 5.0       # m, engine object position vs IS_MCI position
+EVENTS = {"NPL", "RST", "PLL", "PLP", "TINY", 41, 58}  # 41 CRS car reset, 58 JRR
+
+HELP = """app commands:
+  cars                          cars found: engine object, PLID, model, you/AI, tweaks in effect
+  set CAR PARAM VALUE           set a tweak in CAR's profile, applied live (PARAM: size rev idle mass)
+  set CAR ai on|off             apply CAR's profile to AI drivers too (default: your car only)
+  reset CAR [PARAM]             back to stock (the whole profile, or one param)
+  profiles                      saved profiles
+  size N CC                     one-off engine size on car N of 'cars' (tests; not saved)
+  manual N clear                drop a one-off tweak, car N follows its profile again
+web UI: http://127.0.0.1:8099/
+
+""" + cmds.HELP.replace("commands:\n", "", 1)
+
+
+def reg_of(core):
+    return core.state.setdefault("reg", {"cars": {}, "last_scan": 0.0, "scan_due": None, "last_mci": 0.0,
+                                         "insim_retry": 0.0, "seq_seen": 0, "outsim_seen": 0.0,
+                                         "changed": {}, "curves": load_curves(), "curves_saved": time.time()})
+
+
+def stock_values(st):
+    return {off: st[off] for off in T.F32_OFFSETS}
+
+
+def tweak_key(tw):
+    return hashlib.sha1(json.dumps(tw, sort_keys=True).encode()).hexdigest()[:10] if tw else "stock"
+
+
+# ---------------------------------------------------------------- tick
+def tick(core):
+    reg = reg_of(core)
+    now = time.time()
+    try:
+        m = core.attach()
+    except Exception:
+        reg["cars"].clear()
+        return
+    if not ensure_insim(core, reg, now):
+        return
+    st = cmds.pump(core)
+    for d in st.get("log", []):
+        if d.get("seq", 0) > reg["seq_seen"]:
+            reg["seq_seen"] = d["seq"]
+            if d["type"] in EVENTS:
+                reg["scan_due"] = now + SCAN_AFTER_EVENT
+    in_game = "GAME" in st.get("sta", {}).get("flag_names", [])
+    if not in_game:
+        return
+    if (reg["scan_due"] and now >= reg["scan_due"]) or now - reg["last_scan"] > SCAN_EVERY:
+        scan(core, reg, m)
+    if now - reg["last_mci"] >= MCI_EVERY:
+        reg["last_mci"] = now
+        t0 = time.time()
+        core.insim_send(insim.tiny("MCI", reqi=9))
+        mci = cmds.wait_for(core, lambda s: s.get("mci") if s.get("mci", {}).get("t", 0) >= t0 else None, 0.3)
+        if mci:
+            map_cars(reg, m, mci["cars"])
+    apply_all(core, reg, m, st)
+    record_curves(core, reg, st)
+
+
+def ensure_insim(core, reg, now):
+    if core.insim:
+        return True
+    if now < reg["insim_retry"]:
+        return False
+    reg["insim_retry"] = now + 5
+    try:
+        core.insim_connect()
+    except OSError:
+        return False
+    core.state["is"] = {}
+    core.insim_send(insim.isi(reqi=1))
+    for sub in ("SST", "NPL"):
+        core.insim_send(insim.tiny(sub, reqi=2))
+    cmds.log_app("InSim connected")
+    return True
+
+
+def scan(core, reg, m):
+    reg["last_scan"] = time.time()
+    reg["scan_due"] = None
+    found = cmds.find_engines(m)
+    cars = reg["cars"]
+    for e in found:
+        rec = cars.get(e)
+        if rec:
+            expect = rec.get("applied") or stock_values(rec["stock"])
+            if T.matches(m, e, expect):
+                continue
+            cmds.log_app(f"engine object {e:08x} was rebuilt")
+        stock = T.read_stock(m, e)
+        cars[e] = {"e": e, "stock": stock, "bad": not T.check_layout(stock), "seen": time.time(),
+                   "plid": None, "applied": None, "tweaks": {}}
+    for e in list(cars):
+        if e not in found:
+            del cars[e]
+
+
+def map_cars(reg, m, mci_cars):
+    claims = {}
+    for e, rec in reg["cars"].items():
+        try:
+            p = T.position(m, e)
+        except Exception:
+            rec["plid"] = None
+            continue
+        best = None
+        for plid, c in mci_cars.items():
+            d = math.dist(p[:2], c["pos"][:2])
+            if d < MAP_RADIUS and (best is None or d < best[0]):
+                best = (d, plid)
+        rec["plid"] = None
+        if best and (best[1] not in claims or best[0] < claims[best[1]][0]):
+            if best[1] in claims:
+                reg["cars"][claims[best[1]][1]]["plid"] = None
+            claims[best[1]] = (best[0], e)
+            rec["plid"] = best[1]
+
+
+def wanted(rec, player, profiles):
+    if "manual" in rec:
+        return rec["manual"]
+    prof = profiles.get(player["car"], {})
+    if player["ai"] and not prof.get("ai"):
+        return {}
+    return prof.get("params", {})
+
+
+def apply_all(core, reg, m, st):
+    profiles = profiles_cached(reg)
+    players = st.get("players", {})
+    for e, rec in reg["cars"].items():
+        pl = players.get(rec["plid"]) if rec["plid"] else None
+        if pl:
+            rec.update(code=pl["car"], ai=pl["ai"], name=pl["name"])
+        if not pl or rec["bad"]:
+            continue
+        want = T.clean(wanted(rec, pl, profiles), rec["stock"])
+        if not want and rec["applied"] is None:
+            continue
+        values, info = T.compute(rec["stock"], want)
+        same = rec["applied"] == values if want else rec["applied"] is None
+        if same and all(abs(T.rf32(m, e + off) - v) <= 1e-4 * max(1.0, abs(v)) for off, v in values.items()):
+            continue
+        T.write(m, e, values)
+        if rec["tweaks"] != want:
+            reg["changed"][rec["code"]] = time.time()
+            cmds.log_app(f"{rec['code']} PLID {rec['plid']} ({'AI' if pl['ai'] else 'you'}): {want or 'stock'}")
+        rec.update(applied=values if want else None, tweaks=want, info=info)
+
+
+def profiles_cached(reg):
+    try:
+        mt = os.path.getmtime(T.PROFILES)
+    except FileNotFoundError:
+        mt = 0
+    if reg.get("profiles_mtime") != mt:
+        reg["profiles"] = T.load_profiles()
+        reg["profiles_mtime"] = mt
+    return reg["profiles"]
+
+
+# ---------------------------------------------------------------- torque curves per car + tweak set
+def load_curves():
+    try:
+        with open(CURVES) as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def record_curves(core, reg, st):
+    """Bin OutSim MaxTorqueAtVel by rpm for the viewed car, keyed by its model and tweak set."""
+    view = st.get("sta", {}).get("view_plid")
+    rec = next((r for r in reg["cars"].values() if r["plid"] and r["plid"] == view and "code" in r), None)
+    last = reg["outsim_seen"]
+    pkts = [(t, d) for t, d in list(core.outsim) if t > last]
+    if pkts:
+        reg["outsim_seen"] = pkts[-1][0]
+    if not rec or not pkts:
+        return
+    if time.time() - reg["changed"].get(rec["code"], 0) < 1.0:
+        return  # let the change settle
+    c = reg["curves"].setdefault(rec["code"], {}).setdefault(tweak_key(rec["tweaks"]),
+                                                              {"tweaks": rec["tweaks"], "bins": {}})
+    for t, d in pkts:
+        p = cmds.parse_outsim(d)
+        if not p or p["rpm"] < 500 or p["torque"] <= 0:
+            continue
+        b = c["bins"].setdefault(str(int(p["rpm"] // 100) * 100), [0.0, 0])
+        b[0] += p["torque"]
+        b[1] += 1
+    if time.time() - reg["curves_saved"] > 30:
+        reg["curves_saved"] = time.time()
+        tmp = CURVES + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(reg["curves"], f)
+        os.replace(tmp, CURVES)
+
+
+def curve_points(c):
+    return sorted((int(r), s / n) for r, (s, n) in c["bins"].items() if n >= 3)
+
+
+# ---------------------------------------------------------------- commands
+def sorted_cars(reg):
+    return [reg["cars"][e] for e in sorted(reg["cars"])]
+
+
+def find_stock(reg, code):
+    rec = next((r for r in reg["cars"].values() if r.get("code") == code and not r["bad"]), None)
+    return rec["stock"] if rec else None
+
+
+def set_profile(core, code, params=None, ai=None, reset=None):
+    reg = reg_of(core)
+    profiles = T.load_profiles()
+    prof = profiles.setdefault(code, {"params": {}, "ai": False})
+    if reset == "all":
+        prof["params"] = {}
+    elif reset:
+        prof["params"].pop(reset, None)
+    if params:
+        merged = {**prof["params"], **params}
+        st = find_stock(reg, code)
+        prof["params"] = T.clean(merged, st) if st else {k: float(v) for k, v in merged.items()}
+    if ai is not None:
+        prof["ai"] = bool(ai)
+    prof["updated"] = T.stamp()
+    if not prof["params"] and not prof["ai"]:
+        profiles.pop(code)
+    T.save_profiles(profiles)
+    reg["profiles_mtime"] = None
+    return profiles.get(code, {"params": {}, "ai": False})
+
+
+def cmd_cars(core, args):
+    reg = reg_of(core)
+    if not reg["cars"]:
+        return "no cars found yet (in game? the scan runs every 10 s)"
+    lines = ["#  engine    PLID  car   who  stock cc  tweaks"]
+    for i, r in enumerate(sorted_cars(reg)):
+        who = "-" if not r["plid"] else ("AI " if r.get("ai") else "you")
+        tw = ", ".join(f"{k}={v:g}" for k, v in r["tweaks"].items()) or "stock"
+        if "manual" in r:
+            tw += " (one-off)"
+        lines.append(f"{i:<2} {r['e']:08x}  {r['plid'] or '-':>4}  {r.get('code', '?'):<4}  {who:<3}  "
+                     f"{r['stock'][T.DISP]:8.0f}  {'LAYOUT MISMATCH, not touched' if r['bad'] else tw}")
+    return "\n".join(lines)
+
+
+def cmd_set(core, args):
+    code = args[0].upper()
+    if args[1] == "ai":
+        prof = set_profile(core, code, ai=args[2] in ("on", "1", "yes", "true"))
+    else:
+        if args[1] not in T.PARAMS:
+            raise ValueError(f"unknown param {args[1]!r}; params: {', '.join(T.PARAMS)}")
+        prof = set_profile(core, code, params={args[1]: float(args[2])})
+    return f"{code}: {prof}"
+
+
+def cmd_reset(core, args):
+    code = args[0].upper()
+    return f"{code}: {set_profile(core, code, reset=args[1] if len(args) > 1 else 'all')}"
+
+
+def cmd_profiles(core, args):
+    p = T.load_profiles()
+    return json.dumps(p, indent=2) if p else "no profiles"
+
+
+def cmd_size(core, args):
+    reg = reg_of(core)
+    tick(core)  # make sure the registry is fresh
+    rec = sorted_cars(reg)[int(args[0])]
+    if rec["bad"]:
+        raise ValueError("layout mismatch on that engine object; not writing")
+    cc = float(args[1])
+    rec["manual"] = {} if abs(cc - rec["stock"][T.DISP]) < 0.01 else {"size": cc}
+    values, info = T.compute(rec["stock"], rec["manual"])
+    T.write(core.attach(), rec["e"], values)
+    rec.update(applied=values if rec["manual"] else None, tweaks=rec["manual"], info=info)
+    return (f"car {args[0]}: {rec['stock'][T.DISP]:.0f} -> {cc:.0f} cc\n"
+            f"  est. peak {info['peak_torque']:.1f} Nm, {info['peak_power_kw']:.1f} kW; mass {info['mass']:.1f} kg")
+
+
+def cmd_manual(core, args):
+    rec = sorted_cars(reg_of(core))[int(args[0])]
+    rec.pop("manual", None)
+    return "ok"
+
+
+APP_CMDS = {"cars": cmd_cars, "set": cmd_set, "reset": cmd_reset, "profiles": cmd_profiles,
+            "size": cmd_size, "manual": cmd_manual}
+
+
+def handle(core, argv):
+    cmd = argv[0] if argv else "help"
+    if cmd == "help":
+        return HELP
+    if cmd in APP_CMDS:
+        return APP_CMDS[cmd](core, argv[1:])
+    return cmds.handle(core, argv)
+
+
+# ---------------------------------------------------------------- web API
+def state_json(core):
+    reg = reg_of(core)
+    st = core.state.get("is", {})
+    sta = st.get("sta", {})
+    try:
+        core.attach()
+        lfs = True
+    except Exception:
+        lfs = False
+    profiles = profiles_cached(reg)
+    cars = []
+    for i, r in enumerate(sorted_cars(reg)):
+        if not r["plid"] and not r.get("code"):
+            continue  # stale engine objects of cars no longer on track
+        cars.append({
+            "idx": i, "engine": f"{r['e']:08x}", "plid": r["plid"], "car": r.get("code"), "ai": r.get("ai"),
+            "name": insim_text(r.get("name", "")), "bad": r["bad"], "on_track": bool(r["plid"]),
+            "schema": T.schema(r["stock"]), "tweaks": r["tweaks"], "info": r.get("info"),
+            "manual": "manual" in r, "stock_info": T.compute(r["stock"], {})[1],
+        })
+    tel = None
+    if core.outsim:
+        t, d = core.outsim[-1]
+        p = cmds.parse_outsim(d)
+        if p:
+            tel = {k: p[k] for k in ("gear", "rpm", "speed", "throttle", "torque")}
+            tel["age"] = time.time() - t
+    return {
+        "lfs": lfs, "insim": bool(core.insim),
+        "game": {"track": sta.get("track"), "race": sta.get("race"), "view_plid": sta.get("view_plid"),
+                 "in_game": "GAME" in sta.get("flag_names", []),
+                 "version": st.get("ver", {}).get("version")},
+        "players": [{"plid": p["plid"], "name": insim_text(p["name"]), "car": p["car"], "ai": p["ai"]}
+                    for p in st.get("players", {}).values()],
+        "cars": cars, "profiles": profiles, "params": list(T.PARAMS), "tel": tel,
+    }
+
+
+def insim_text(s):
+    """Strip LFS colour codes (^0..^9, ^L etc.)."""
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == "^" and i + 1 < len(s):
+            i += 2
+            continue
+        out.append(s[i])
+        i += 1
+    return "".join(out)
+
+
+def curves_json(core, code):
+    reg = reg_of(core)
+    out = {}
+    for key, c in reg["curves"].get(code, {}).items():
+        pts = curve_points(c)
+        if len(pts) >= 3:
+            out[key] = {"tweaks": c["tweaks"], "points": pts}
+    rec = next((r for r in reg["cars"].values() if r.get("code") == code and r["plid"]), None)
+    return {"car": code, "curves": out, "current": tweak_key(rec["tweaks"]) if rec else None}
+
+
+def http(core, method, path, body):
+    url = urllib.parse.urlparse(path)
+    q = dict(urllib.parse.parse_qsl(url.query))
+    if url.path.startswith("/api/"):
+        with core.lock:
+            res = api(core, method, url.path[5:], q, json.loads(body) if body else {})
+        return 200, "application/json", json.dumps(res).encode()
+    name = "index.html" if url.path in ("/", "") else url.path.lstrip("/")
+    full = os.path.realpath(os.path.join(WEB, name))
+    if not full.startswith(os.path.realpath(WEB) + os.sep) or not os.path.isfile(full):
+        return 404, "text/plain", b"not found"
+    ctype = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
+             ".svg": "image/svg+xml"}.get(os.path.splitext(full)[1], "application/octet-stream")
+    with open(full, "rb") as f:
+        return 200, ctype, f.read()
+
+
+def api(core, method, name, q, data):
+    if name == "state":
+        return state_json(core)
+    if name == "curves":
+        return curves_json(core, q["car"])
+    if method != "POST":
+        return {"error": "use POST"}
+    if name == "profile":
+        prof = set_profile(core, data["car"], params=data.get("params"), ai=data.get("ai"))
+        tick(core)
+        return {"ok": True, "profile": prof}
+    if name == "reset":
+        prof = set_profile(core, data["car"], reset=data.get("param") or "all")
+        tick(core)
+        return {"ok": True, "profile": prof}
+    if name == "say":
+        return {"ok": True, "reply": cmds.handle(core, ["say", *data["text"].split()])}
+    if name == "view":
+        return {"ok": True, "reply": cmds.handle(core, ["view", str(data["plid"]), data.get("cam", "driver")])}
+    if name == "clear_curve":
+        reg_of(core)["curves"].get(data["car"], {}).pop(data["key"], None)
+        return {"ok": True}
+    return {"error": f"unknown api {name}"}
