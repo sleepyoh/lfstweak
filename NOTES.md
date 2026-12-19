@@ -143,3 +143,9 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
 - InSim: `/ready` starts a single-player race from setup; a stray "Enter message" dialog can block
   it (STA flag DIALOG): IS_SCH Escape closes it. IS_AIC takes over an AI car (throttle/brake work);
   `reset_inputs` leaves it parked and `stop_control` switches the engine off: the AI doesn't resume.
+- **Turbo boost**: turbo cars have +0x0C = boost (bar) and +0x10 = 1 + boost (XRT 0.85/1.85,
+  RB4/FXO 0.75/1.75; MRT 0.2/1.2). Live boost (+0x9C/+0xA0/+0xA4) follows +0x0C; real torque (E+0x40
+  at full throttle) +36% with +0x0C 0.85 -> 1.5, +44% with +0x10 raised too. +0x10 alone only changes
+  the reported MaxTorqueAtVel. Turbo-only fields: +0x54, +0x58, +0x98 (spool?).
+- Engine block per car (E-0x40..E+0xC0, 9 cars) compared side by side: +0x0C/+0x10/+0x14/+0x1C/+0x28
+  are curve-shape constants from the car definition; +0x7C..+0xAC live state.

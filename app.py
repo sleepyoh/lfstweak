@@ -119,6 +119,9 @@ def scan(core, reg, m):
     for e in found:
         rec = cars.get(e)
         if rec:
+            for off in T.F32_OFFSETS:  # offsets added to the model since this record was made
+                if off not in rec["stock"]:
+                    rec["stock"][off] = T.rf32(m, e + off)
             expect = rec.get("applied") or stock_values(rec["stock"])
             if T.matches(m, e, expect):
                 continue
@@ -168,7 +171,7 @@ def apply_all(core, reg, m, st):
         pl = players.get(rec["plid"]) if rec["plid"] else None
         if pl:
             rec.update(code=pl["car"], ai=pl["ai"], name=pl["name"])
-            if not rec["bad"] and pl["car"] not in reg["known"]:
+            if not rec["bad"] and len(reg["known"].get(pl["car"], {})) != len(rec["stock"]):
                 reg["known"][pl["car"]] = {str(k): v for k, v in rec["stock"].items()}
                 save_json(KNOWN, reg["known"])
         if not pl or rec["bad"]:

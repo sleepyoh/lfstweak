@@ -223,11 +223,11 @@ function renderDetail() {
   const bad = cars.some(c => c.bad);
   if (!el.dataset.built || el.dataset.built !== code) buildDetail(code, model);
   // values (don't clobber a field being edited)
-  for (const key of s.params) {
+  for (const key of Object.keys(model.schema)) {
     const sch = model.schema[key], row = $(`.param[data-key="${key}"]`, el);
     if (!row) continue;
     const val = prof.params[key] ?? sch.stock;
-    if (!editing[key]) { $("input[type=range]", row).value = val; $(".num input", row).value = Math.round(val); }
+    if (!editing[key]) { $("input[type=range]", row).value = val; $(".num input", row).value = (+val).toFixed(sch.digits || 0); }
     $("button.link", row).disabled = prof.params[key] == null;
     $("label", row).classList.toggle("changed", prof.params[key] != null);
   }
@@ -268,12 +268,12 @@ function buildDetail(code, model) {
   <section class="panel">
     <div class="carhead"><span class="big">${esc(code)}</span><span class="sub" id="carsub"></span></div>
     <div class="warn" id="badnote" style="display:none">This car's memory doesn't match the known layout, so lfstweak won't touch it.</div>
-    <div class="params">${state.params.map(key => {
+    <div class="params">${Object.keys(model.schema).map(key => {
       const s = model.schema[key];
       return `<div class="param" data-key="${key}">
-        <label>${esc(s.label)}<span class="stockval">stock ${fmt(s.stock)} ${esc(s.unit)}</span></label>
+        <label>${esc(s.label)}<span class="stockval">stock ${fmt(s.stock, s.digits || 0)} ${esc(s.unit)}</span></label>
         <input type="range" min="${s.min}" max="${s.max}" step="${s.step}">
-        <div class="num"><input type="number" min="${Math.round(s.min)}" max="${Math.round(s.max)}" step="${s.step}"><span>${esc(s.unit)}</span></div>
+        <div class="num"><input type="number" min="${s.min.toFixed(s.digits || 0)}" max="${s.max.toFixed(s.digits || 0)}" step="${s.step}"><span>${esc(s.unit)}</span></div>
         <button class="link" title="Back to stock">reset</button></div>`;
     }).join("")}</div>
     <div class="row">
@@ -299,7 +299,8 @@ function buildDetail(code, model) {
   for (const row of el.querySelectorAll(".param")) {
     const key = row.dataset.key, range = $("input[type=range]", row), num = $(".num input", row);
     const send = debounce(v => api("profile", {car: code, params: {[key]: v}}).finally(() => { editing[key] = false; }), 250);
-    range.oninput = () => { editing[key] = true; num.value = Math.round(range.value); send(+range.value); };
+    const digits = model.schema[key].digits || 0;
+    range.oninput = () => { editing[key] = true; num.value = (+range.value).toFixed(digits); send(+range.value); };
     num.onchange = () => { editing[key] = true; range.value = num.value; send(+num.value); };
     num.onfocus = () => { editing[key] = true; };
     num.onblur = () => setTimeout(() => { editing[key] = false; }, 400);

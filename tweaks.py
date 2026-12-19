@@ -34,10 +34,11 @@ SUMMARY_RULES = {
     0x68: math.log2(435.2 / 569.4),    # peak torque rad/s
 }
 PEAK_TORQUE_X4 = 0x34
+BOOST, PRESSURE = 0x0C, 0x10  # turbo cars: boost target (bar) and 1 + boost; live boost follows BOOST
 POWER_SCALED = (0x44, -0x0C, -0x08, 0x5C, 0x64, PEAK_TORQUE_X4)  # x power factor: verified, curve x1.500 at every rpm
 MASS_PARTS = (0x27C, 0x280, 0x298)  # engine mass parts, each x k
 
-F32_OFFSETS = sorted({IDLE, DISP, TORQUE_PER_CC, REV, *SIZE_RULES, *SUMMARY_RULES, PEAK_TORQUE_X4,
+F32_OFFSETS = sorted({IDLE, DISP, BOOST, PRESSURE, TORQUE_PER_CC, REV, *SIZE_RULES, *SUMMARY_RULES, PEAK_TORQUE_X4,
                       *MASS_PARTS, MASS_DISPLAY, *MASS_BASE})
 
 
@@ -73,17 +74,27 @@ PARAMS = {
              "stock": lambda st: st[IDLE] * RADS_TO_RPM, "min": lambda s: 400, "max": lambda s: 3000},
     "power": {"label": "Power", "unit": "%", "step": 1,
               "stock": lambda st: 100.0, "min": lambda s: 25, "max": lambda s: 400},
+    "boost": {"label": "Turbo boost", "unit": "bar", "step": 0.05, "digits": 2,
+              "stock": lambda st: st[BOOST], "min": lambda s: 0.0, "max": lambda s: 3.0,
+              "available": lambda st: is_turbo(st)},
     "mass": {"label": "Weight", "unit": "kg", "step": 5,
              "stock": lambda st: st[MASS_DISPLAY], "min": lambda s: s * 0.3, "max": lambda s: s * 3},
 }
 
 
+def is_turbo(st):
+    """LFS turbo cars carry boost at +0x0C and 1 + boost at +0x10 (XRT 0.85/1.85, RB4 0.75/1.75)."""
+    return st.get(PRESSURE, 1.0) > 1.01 and abs(st[PRESSURE] - 1 - st[BOOST]) < 1e-3
+
+
 def schema(st):
     out = {}
     for k, p in PARAMS.items():
+        if "available" in p and not p["available"](st):
+            continue
         s = p["stock"](st)
         out[k] = {"label": p["label"], "unit": p["unit"], "step": p["step"], "stock": s,
-                  "min": p["min"](s), "max": p["max"](s)}
+                  "min": p["min"](s), "max": p["max"](s), "digits": p.get("digits", 0)}
     return out
 
 
@@ -107,6 +118,9 @@ def compute(st, tweaks):
     w[MASS_DISPLAY] = mass
     for b in MASS_BASE:
         w[b] = mass + DRIVER_KG
+    if is_turbo(st):
+        b = tweaks.get("boost", st[BOOST])
+        w[BOOST], w[PRESSURE] = b, 1 + b
     w[REV] = tweaks.get("rev", st[REV] * RADS_TO_RPM) / RADS_TO_RPM
     w[IDLE] = tweaks.get("idle", st[IDLE] * RADS_TO_RPM) / RADS_TO_RPM
     info = {"peak_torque": w[0x64], "peak_power_kw": w[0x5C] / 1000, "mass": mass,
