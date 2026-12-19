@@ -687,6 +687,7 @@ def cmd_carstate(core, args):
                     "clutch_heat": T.rf32(m, r["e"] + T.CLUTCH_HEAT), "live_boost": T.rf32(m, r["e"] + T.LIVE_BOOST[0]),
                     "flags": struct.unpack("<i", m.read(r["e"] + T.ENGINE_FLAGS, 4))[0],
                     "mass_base": T.rf32(m, r["e"] + T.MASS_BASE[0]), "driver": T.driver_kg(r["stock"]),
+                    "mass_live": T.rf32(m, r["e"] + T.MASS_LIVE),
                     "stock": {"disp": r["stock"][T.DISP], "mass": r["stock"][T.MASS_DISPLAY],
                               "turbo": T.is_turbo(r["stock"]), "boost0c": r["stock"].get(T.BOOST), "cyl": r["stock"].get("cyl"), "layout": r["stock"].get("layout")}})
     return json.dumps(out)
@@ -725,6 +726,7 @@ def state_json(core):
             "name": insim_text(r.get("name", "")), "bad": r["bad"], "on_track": bool(r["plid"]),
             "schema": T.schema(r["stock"]), "tweaks": r["tweaks"], "info": r.get("info"),
             "manual": "manual" in r, "stock_info": T.compute(r["stock"], {})[1],
+            "sound_found": (len(r["sound"]) > 0) if "sound" in r else None,
         })
     tel = None
     if core.outsim:

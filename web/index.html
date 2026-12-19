@@ -282,6 +282,11 @@ function renderDetail() {
   const who = cars.map(c => c.ai ? c.name + " (AI)" : "you").join(", ");
   $("#carsub", el).textContent = cars.length ? "on track: " + who : "not on track — changes apply next time you drive it";
   $("#badnote", el).style.display = bad ? "" : "none";
+  const cylRow = $('.param[data-key="cyl"] .stockval', el);
+  if (cylRow) {
+    const nosound = cars.some(c => c.sound_found === false);
+    cylRow.textContent = nosound ? "this car's engine sound can't be changed (yet)" : `engine sound · stock ${fmt(model.schema.cyl.stock)}`;
+  }
   $("#offnote", el).style.display = s.enabled ? "none" : "";
   // figures: measured from telemetry when this exact setting has been driven, otherwise estimated
   const si = model.stock_info, ni = model.info, mn = model.measured.now, ms = model.measured.stock;

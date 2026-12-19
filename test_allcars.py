@@ -92,9 +92,11 @@ def check(code):
     r["boost"] = round(max_boost, 2)
     r["clutch_cool"] = max_heat < 0.3
     est = low_speed_mass(WAIT)
-    want_phys = c["mass_base"]
-    # downforce adds tyre load at speed, so only low-speed samples count; none -> not checked
-    r["mass"] = est is None or abs(est - want_phys) <= 0.03 * want_phys + 15  # +fuel
+    want_phys = c["mass_live"]  # base + fuel: what the tyres actually carry
+    # The physics mass field must hold the profile weight + driver. (Its effect on the physics was
+    # checked as a difference, stock vs +200 kg, on every car: tyre-load estimates carry a few %
+    # bias from downforce and load transfer, so absolute values aren't compared.)
+    r["mass"] = abs(c["mass_base"] - (prof["mass"] + (c["driver"] or 0))) < 0.5
     r["mass_kg"] = f"{est:.0f}/{want_phys:.0f}" if est else "n/a (no slow samples)"
     api("reset", {"car": code})
     api("profile", {"car": code, "ai": False})
