@@ -204,3 +204,19 @@ moment of inertia (engine mass x r^2, r ~ 0.31 m). Per-car, so it needs a rule o
   0x2A76F000 is a lookup table. Wear: no per-wheel value that only moves while driving was found in the
   car object (+-0x8000). Next idea: the tyre state may live in a separate heap object referenced by a
   pointer from the wheel block; follow pointers out of the wheel blocks.
+
+## Session 2026-12-19 (night): CRC messages, mapping bug, player mass
+
+- "BETA: CRC CHANGED <n>" (LFS 0.8D beta build) is printed when car data changes between physics
+  steps from outside, i.e. on our writes. Constant while driving because the clutch-heat hold reset
+  the temperature twice a second. Now: clutch reset only above 0.25, and holds skip writes when the
+  value is already there.
+- **Player's car: physics mass = display mass** (driver not included in E-0x1970/-0x19B8), AI cars
+  have +70. The layout check rejected the player's real car, and the position mapping then picked a
+  leftover object of an earlier car (XRT) at the same spot and wrote XRG values into it. Fixed: driver
+  offset 0 or 70 accepted and kept per car; mapping requires the object's stock engine to match the
+  model's known stock (displacement, torque/cc, rev limit) and the newest object wins.
+- Sound-copy search matched other cars' engine objects (same displacement pattern): now skips
+  anything with the engine signature (f32 0.0002) in front.
+- Steering garage maximum: not stored as 45 (u8/f32/rad) in the XRG car object or its demo
+  definition block. Calculated or in a global table.

@@ -107,6 +107,7 @@ button:disabled { opacity: .4; cursor: default; }
 .fig .k { font-size: 12px; color: var(--text-secondary); }
 .fig .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .fig .d { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.fig .src { color: var(--text-muted); margin-top: 2px; }
 .charts { padding: 4px 18px 16px; }
 .legend { display: flex; gap: 18px; padding: 0 18px; color: var(--text-secondary); font-size: 13px; flex-wrap: wrap; }
 .legend .sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 6px; }
@@ -164,7 +165,8 @@ td, th { padding: 3px 12px 3px 0; text-align: right; } th { color: var(--text-se
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-const fmt = (v, d = 0) => v == null || isNaN(v) ? "–" : Number(v).toLocaleString(undefined, {maximumFractionDigits: d, minimumFractionDigits: d});
+const fmt = (v, d = 0) => v == null || isNaN(v) ? "–" : d < 0 ? (Math.round(v / 10 ** -d) * 10 ** -d).toLocaleString()
+  : Number(v).toLocaleString(undefined, {maximumFractionDigits: d, minimumFractionDigits: d});
 let state = null, selected = localStorage.getItem("lfstweak.sel"), curves = null, editing = {};
 
 async function api(name, body) {
@@ -279,16 +281,21 @@ function renderDetail() {
   $("#carsub", el).textContent = cars.length ? "on track: " + who : "not on track — changes apply next time you drive it";
   $("#badnote", el).style.display = bad ? "" : "none";
   $("#offnote", el).style.display = s.enabled ? "none" : "";
-  // derived figures
-  const si = model.stock_info, ni = model.info;
-  const fig = (k, v, sv, unit, d = 0) => {
+  // figures: measured from telemetry when this exact setting has been driven, otherwise estimated
+  const si = model.stock_info, ni = model.info, mn = model.measured.now, ms = model.measured.stock;
+  const now = mn || ni, stk = ms || si;
+  const src = mn ? "measured while driving" : "estimate · drive to measure";
+  const fig = (k, v, sv, unit, sub, d = 0) => {
     const diff = v - sv;
-    const dtxt = Math.abs(diff) < 0.05 ? "stock" : (diff > 0 ? "+" : "−") + fmt(Math.abs(diff), d) + " " + unit + " vs stock";
-    return `<div class="fig"><div class="k">${k}</div><div class="v">${fmt(v, d)} <span class="d">${unit}</span></div><div class="d">${dtxt}</div></div>`;
+    const dtxt = Math.abs(diff) < 0.05 ? "same as stock" : (diff > 0 ? "+" : "−") + fmt(Math.abs(diff), d) + " " + unit + " vs stock";
+    return `<div class="fig"><div class="k">${k}</div><div class="v">${mn ? "" : "≈"}${fmt(v, d)} <span class="d">${unit}</span></div>
+      <div class="d">${dtxt}</div><div class="d src">${sub}</div></div>`;
   };
-  $("#figs", el).innerHTML = fig("Peak torque", ni.peak_torque, si.peak_torque, "Nm") +
-    fig("Peak power", ni.peak_power_kw, si.peak_power_kw, "kW") +
-    fig("Peak power at", ni.peak_power_rpm, si.peak_power_rpm, "rpm") + fig("Weight", ni.mass, si.mass, "kg");
+  $("#figs", el).innerHTML =
+    fig("Max torque", now.peak_torque, stk.peak_torque, "Nm", `at ${fmt(now.peak_torque_rpm, -1)} rpm · ${src}`) +
+    fig("Max power", now.peak_power_kw, stk.peak_power_kw, "kW", `${fmt(now.peak_power_kw * 1.341)} hp at ${fmt(now.peak_power_rpm, -1)} rpm · ${src}`) +
+    fig("Max power rpm", now.peak_power_rpm, stk.peak_power_rpm, "rpm", src) +
+    fig("Weight", ni.mass, si.mass, "kg", "as LFS shows it, without driver");
   // telemetry
   const t = s.tel, telEl = $("#tel", el);
   if (viewed && t && t.age < 2) {

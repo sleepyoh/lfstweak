@@ -43,6 +43,7 @@ DEFAULT_BOOST = 0.75
 SETUP = -0x1AE8               # the car's live setup (same layout as a .set file, 132 bytes)
 STEER_LOCK = SETUP + 0x18     # u8 degrees, read live by the steering (garage max is per car; 90 works)
 SETUP_BRAKE = SETUP + 0x10    # f32 brake strength (layout check)
+CLUTCH_COOL_ABOVE = 0.25     # reset clutch temperature only above this (each external write = "CRC CHANGED")
 CLUTCH_HEAT = 0x74            # live clutch temperature, 0 = cool, 1 = red (F9 display "CT")
 POWER_SCALED = (0x44, -0x0C, -0x08, 0x5C, 0x64, PEAK_TORQUE_X4)  # x power factor: verified, curve x1.500 at every rpm
 MASS_PARTS = (0x27C, 0x280, 0x298)  # engine mass parts, each x k
@@ -74,7 +75,19 @@ def check_layout(st):
             and 0 < st[0x60] < 3000 and 0 < st[0x68] < 3000
             and 100 < st[MASS_DISPLAY] < 5000
             and all(0 < st[p] < st[MASS_DISPLAY] for p in MASS_PARTS)
-            and all(abs(st[b] - st[MASS_DISPLAY] - DRIVER_KG) < 0.5 for b in MASS_BASE))
+            and driver_kg(st) is not None)
+
+
+def driver_kg(st):
+    """Physics mass minus display mass: 70 on AI cars, 0 on the player's own car (driver counted
+    elsewhere). None if it's neither (unknown layout)."""
+    d = st[MASS_BASE[0]] - st[MASS_DISPLAY]
+    if abs(st[MASS_BASE[1]] - st[MASS_BASE[0]]) > 0.5:
+        return None
+    for kg in (DRIVER_KG, 0.0):
+        if abs(d - kg) < 0.5:
+            return kg
+    return None
 
 
 # ---------------------------------------------------------------- parameters
@@ -173,7 +186,7 @@ def compute(st, tweaks):
     mass = tweaks.get("mass", st[MASS_DISPLAY] + dmass)
     w[MASS_DISPLAY] = mass
     for b in MASS_BASE:
-        w[b] = mass + DRIVER_KG
+        w[b] = mass + (driver_kg(st) or 0.0)
     if "flags" in st or is_turbo(st):
         on = turbo_on(st, tweaks)
         if on:
@@ -200,7 +213,11 @@ def compute(st, tweaks):
         w[LAYOUT] = ("u8", int(tweaks.get("layout", st["layout"])))
     w[REV] = tweaks.get("rev", st[REV] * RADS_TO_RPM) / RADS_TO_RPM
     w[IDLE] = tweaks.get("idle", st[IDLE] * RADS_TO_RPM) / RADS_TO_RPM
-    info = {"peak_torque": w[0x64], "peak_power_kw": w[0x5C] / 1000, "mass": mass,
+    # turbo in the estimate: torque roughly follows intake pressure (1 + boost) relative to stock
+    stock_p = 1 + (st[BOOST] if is_turbo(st) else 0.0)
+    now_p = 1 + (tweaks.get("boost", st[BOOST] if is_turbo(st) else DEFAULT_BOOST) if turbo_on(st, tweaks) else 0.0)
+    tf = now_p / stock_p
+    info = {"peak_torque": w[0x64] * tf, "peak_power_kw": w[0x5C] / 1000 * tf, "mass": mass,
             "peak_power_rpm": w[0x60] * RADS_TO_RPM, "peak_torque_rpm": w[0x68] * RADS_TO_RPM}
     return w, info
 
@@ -229,7 +246,7 @@ def live_holds(st, tweaks):
     """Live state to keep writing every tick (not part of the stock-derived values)."""
     h = {}
     if tweaks.get("noclutchheat"):
-        h[CLUTCH_HEAT] = 0.0
+        h[CLUTCH_HEAT] = 0.0  # written only when warm (see CLUTCH_COOL_ABOVE): each write is a CRC message
     if is_turbo(st) and not turbo_on(st, tweaks):
         for off in LIVE_BOOST:  # the turbo simulation stops, its last boost would stay applied
             h[off] = 0.0
@@ -288,6 +305,9 @@ def stamp():
 
 
 # ---------------------------------------------------------------- engine sound model
+SIG_BYTES = bytes.fromhex("17b75139")  # f32 0.0002 at E+0 (engine object signature)
+
+
 def find_sound_copies(m, e, st, find_bytes):
     """The engine sound model keeps its own copies of displacement + cylinders/layout (two per car,
     on the heap). Find them by pattern: f32 displacement, then cyl u8, layout u8, 0, 0, then the
@@ -298,6 +318,8 @@ def find_sound_copies(m, e, st, find_bytes):
     for a in find_bytes(m, disp, writable=True):
         if a == e + DISP or a >= 0x70000000:
             continue
+        if m.read(a - 4, 4) == SIG_BYTES:  # that's an engine object (this or another car), not sound
+            continue
         b = m.read(a + 4, 8)
         if b and 1 <= b[0] <= 16 and b[1] <= 2 and b[2:4] == b"\0\0" and b[4:8] == nxt:
             out.append(a + 4)
@@ -307,3 +329,11 @@ def find_sound_copies(m, e, st, find_bytes):
 def sound_ok(m, addr, st):
     """Still the sound copy we found (displacement in front of it unchanged)?"""
     return m.read(addr - 4, 4) == struct.pack("<f", st[DISP])
+
+
+def same_model(a, b):
+    """Do two stock records describe the same car model's engine (displacement, torque per cc, rev limit)?"""
+    try:
+        return all(abs(a[o] - b[o]) <= 1e-3 * max(1.0, abs(b[o])) for o in (DISP, TORQUE_PER_CC, REV))
+    except KeyError:
+        return True

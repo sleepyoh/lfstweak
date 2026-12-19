@@ -91,7 +91,7 @@ def tick(core):
         core.insim_send(insim.tiny("MCI", reqi=9))
         mci = cmds.wait_for(core, lambda s: s.get("mci") if s.get("mci", {}).get("t", 0) >= t0 else None, 0.3)
         if mci:
-            map_cars(reg, m, mci["cars"])
+            map_cars(reg, m, mci["cars"], st.get("players", {}))
     apply_all(core, reg, m, st)
     record_curves(core, reg, st)
 
@@ -129,6 +129,8 @@ def scan(core, reg, m):
                 lock = m.read(e + T.STEER_LOCK, 1)[0]
                 if 50 < T.rf32(m, e + T.SETUP_BRAKE) < 20000 and 5 <= lock <= 90:
                     rec["stock"]["steer"] = lock
+            if rec["bad"] and not rec["applied"]:  # re-check with the current layout rules
+                rec["bad"] = not T.check_layout(rec["stock"])
             if "flags" not in rec["stock"] and not rec["applied"]:
                 rec["stock"]["flags"] = T.struct.unpack("<i", m.read(e + T.ENGINE_FLAGS, 4))[0]
             expect = rec.get("applied") or stock_values(rec["stock"])
@@ -143,9 +145,13 @@ def scan(core, reg, m):
             del cars[e]
 
 
-def map_cars(reg, m, mci_cars):
+def map_cars(reg, m, mci_cars, players=None):
+    """Match engine objects to cars on track by position. Leftover objects of earlier cars can sit at
+    the same spot, so: an object must have the stock engine its model is known to have, and when
+    several qualify the newest object wins."""
+    players = players or {}
     claims = {}
-    for e, rec in reg["cars"].items():
+    for e, rec in sorted(reg["cars"].items(), key=lambda kv: kv[1]["seen"]):
         try:
             p = T.position(m, e)
         except Exception:
@@ -153,14 +159,18 @@ def map_cars(reg, m, mci_cars):
             continue
         best = None
         for plid, c in mci_cars.items():
+            pl = players.get(plid)
+            known = known_stock(reg, pl["car"]) if pl else None
+            if known and not T.same_model(rec["stock"], known):
+                continue  # not this model's engine (e.g. a leftover object of another car)
             d = math.dist(p[:2], c["pos"][:2])
             if d < MAP_RADIUS and (best is None or d < best[0]):
                 best = (d, plid)
         rec["plid"] = None
-        if best and (best[1] not in claims or best[0] < claims[best[1]][0]):
-            if best[1] in claims:
-                reg["cars"][claims[best[1]][1]]["plid"] = None
-            claims[best[1]] = (best[0], e)
+        if best:
+            if best[1] in claims:  # a newer object claims the same car: it wins (records sorted by age)
+                reg["cars"][claims[best[1]]]["plid"] = None
+            claims[best[1]] = e
             rec["plid"] = best[1]
 
 
@@ -191,7 +201,9 @@ def apply_all(core, reg, m, st):
             continue
         if pl:
             rec.update(code=pl["car"], ai=pl["ai"], name=pl["name"])
-            if not rec["bad"] and len(reg["known"].get(pl["car"], {})) != len(rec["stock"]):
+            kn = known_stock(reg, pl["car"])
+            if not rec["bad"] and (not kn or T.same_model(rec["stock"], kn)) \
+                    and len(reg["known"].get(pl["car"], {})) != len(rec["stock"]):
                 reg["known"][pl["car"]] = {str(k): v for k, v in rec["stock"].items()}
                 save_json(KNOWN, reg["known"])
         want = T.clean(wanted(rec, pl, profiles, reg["settings"]["enabled"]), rec["stock"])
@@ -200,6 +212,11 @@ def apply_all(core, reg, m, st):
         values, info = T.compute(rec["stock"], want)
         same = rec["applied"] == values if want else rec["applied"] is None
         for off, v in T.live_holds(rec["stock"], want).items():
+            if off == T.CLUTCH_HEAT:
+                if T.rf32(m, e + off) <= T.CLUTCH_COOL_ABOVE:
+                    continue
+            elif T.holds_value(m, e, off, v):
+                continue  # already there: writing would only trigger LFS's CRC message
             m.write(e + off, T.pack(v))
         # turbo switched off (stock turbo removed, or an added turbo taken away): LFS stops updating
         # the live boost and would keep using its last value, so zero it once
@@ -450,10 +467,28 @@ def state_json(core):
                     for p in st.get("players", {}).values()],
         "cars": cars, "profiles": profiles, "params": list(T.PARAMS), "tel": tel,
         "enabled": reg["settings"]["enabled"],
-        "models": {code: {"schema": T.schema(st), "stock_info": T.compute(st, {})[1],
-                          "info": T.compute(st, T.clean(profiles.get(code, {}).get("params", {}), st))[1]}
+        "models": {code: model_json(reg, code, st, profiles)
                    for code in sorted(set(reg["known"]) | set(profiles)) if (st := find_stock(reg, code))},
     }
+
+
+def measured_peaks(c):
+    """Peak torque/power from a recorded curve (needs a reasonable rpm sweep)."""
+    pts = curve_points(c) if c else []
+    if len(pts) < 8:
+        return None
+    tq_rpm, tq = max(pts, key=lambda p: p[1])
+    kw_rpm, kw = max(((r, t * (r + 50) / T.RADS_TO_RPM / 1000) for r, t in pts), key=lambda p: p[1])
+    return {"peak_torque": tq, "peak_torque_rpm": tq_rpm + 50, "peak_power_kw": kw, "peak_power_rpm": kw_rpm + 50,
+            "rpm_from": pts[0][0], "rpm_to": pts[-1][0] + 100}
+
+
+def model_json(reg, code, st, profiles):
+    want = T.clean(profiles.get(code, {}).get("params", {}), st) if reg["settings"]["enabled"] else {}
+    curves = reg["curves"].get(code, {})
+    return {"schema": T.schema(st), "stock_info": T.compute(st, {})[1], "info": T.compute(st, want)[1],
+            "measured": {"now": measured_peaks(curves.get(tweak_key(want))),
+                         "stock": measured_peaks(curves.get("stock"))}}
 
 
 def insim_text(s):
