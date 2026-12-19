@@ -317,7 +317,7 @@ def parse_outsim(d):
         for i in range(4):  # rear left, rear right, front left, front right
             w = struct.unpack_from("<7f4B2f", d, 112 + 40 * i)
             wheels.append({"defl": w[0], "steer": w[1], "fx": w[2], "fy": w[3], "load": w[4],
-                           "angvel": w[5], "touching": w[9], "slip_ratio": w[11]})
+                           "angvel": w[5], "air": w[7], "touching": w[9], "slip_ratio": w[11]})
         p["wheels"] = wheels
     return p
 

@@ -129,6 +129,8 @@ def scan(core, reg, m):
                 lock = m.read(e + T.STEER_LOCK, 1)[0]
                 if 50 < T.rf32(m, e + T.SETUP_BRAKE) < 20000 and 5 <= lock <= 90:
                     rec["stock"]["steer"] = lock
+            if "tyres_fresh" not in rec:
+                rec["tyres_fresh"] = T.read_tyres(m, e)
             if rec["bad"] and not rec["applied"]:  # re-check with the current layout rules
                 rec["bad"] = not T.check_layout(rec["stock"])
             if "flags" not in rec["stock"] and not rec["applied"]:
@@ -140,7 +142,7 @@ def scan(core, reg, m):
         stock = T.read_stock(m, e)
         cars[e] = {"e": e, "stock": stock, "bad": not T.check_layout(stock), "seen": time.time(),
                    "plid": None, "applied": None, "tweaks": {},
-                   "tyres_fresh": T.read_tyres(m, e), "air": T.rf32(m, e + T.AIR_TEMP)}
+                   "tyres_fresh": T.read_tyres(m, e)}
     for e in list(cars):
         if e not in found:
             del cars[e]
@@ -229,7 +231,7 @@ def apply_all(core, reg, m, st):
         # steering lock is only written while set; when the setting goes away, put stock back once
         if T.STEER_LOCK in (rec["applied"] or {}) and T.STEER_LOCK not in values and "steer" in rec["stock"]:
             m.write(e + T.STEER_LOCK, bytes([int(rec["stock"]["steer"])]))
-        hold_tyres(m, rec, want)
+        hold_tyres(m, rec, want, reg)
         if same and all(T.holds_value(m, e, off, v) for off, v in values.items()):
             continue
         T.write(m, e, values)
@@ -252,7 +254,7 @@ def find_tyre_copy(m, rec):
     return None
 
 
-def hold_tyres(m, rec, want):
+def hold_tyres(m, rec, want, reg):
     temp = want.get("tyretemp", 80.0) if want.get("tyrehold") else None
     nowear = bool(want.get("nowear"))
     if temp is None and not nowear:
@@ -264,7 +266,7 @@ def hold_tyres(m, rec, want):
     cur = T.read_tyres(m, e)
     if not cur:
         return
-    air = rec.get("air") if rec.get("air") is not None and -30 < rec.get("air") < 60 else 25.0
+    air = reg.get("ambient", 25.0)  # fresh tyres start at ambient
     new = T.tyre_targets(cur, fresh, air, temp, nowear)
     if not any(new):
         return
@@ -331,6 +333,17 @@ def known_stock(reg, code):
     return {(int(o) if o.lstrip("-").isdigit() else o): v for o, v in k.items()} if k else None
 
 
+def track_ambient(reg, pkts):
+    """Ambient temperature = lowest tyre air temperature OutSim has reported (tyres never get colder
+    than the air). Used as the starting temperature of fresh tyres."""
+    for t, d in pkts[-20:]:
+        p = cmds.parse_outsim(d)
+        if p and p.get("wheels"):
+            lo = min(w["air"] for w in p["wheels"])
+            if 0 < lo < 60:
+                reg["ambient"] = min(reg.get("ambient", 99.0), float(lo))
+
+
 def record_curves(core, reg, st):
     """Bin OutSim MaxTorqueAtVel by rpm for the viewed car, keyed by its model and tweak set."""
     view = st.get("sta", {}).get("view_plid")
@@ -339,6 +352,7 @@ def record_curves(core, reg, st):
     pkts = [(t, d) for t, d in list(core.outsim) if t > last]
     if pkts:
         reg["outsim_seen"] = pkts[-1][0]
+        track_ambient(reg, pkts)
     if not rec or not pkts:
         return
     if time.time() - reg["changed"].get(rec["code"], 0) < 1.0:

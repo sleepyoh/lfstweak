@@ -49,7 +49,6 @@ SETUP_BRAKE = SETUP + 0x10    # f32 brake strength (layout check)
 TYRE_BLOCKS = (-0x1720, -0x11E0, -0xCA0, -0x760)
 TYRE_ELEMS, TYRE_ELEM = 16, 36
 TYRE_LEN = TYRE_ELEMS * TYRE_ELEM
-AIR_TEMP = -0x1B74                # f32 deg C (weather); tyres start at this temperature
 CLUTCH_CAP = 0x6C            # clutch torque capacity (x displacement^(5/3) in LFS's own builds); verified on track
 CLUTCH_COOL_ABOVE = 0.25     # reset clutch temperature only above this (each external write = "CRC CHANGED")
 CLUTCH_HEAT = 0x74            # live clutch temperature, 0 = cool, 1 = red (F9 display "CT")
