@@ -1,9 +1,10 @@
 """Tiny client helpers for scripting against the lfstweak daemon."""
 import json
+import os
 import socket
 import struct
 
-SOCK = "/run/user/1000/lfstweak.sock"
+SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "lfstweak.sock")
 
 
 def call(*argv):

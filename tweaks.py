@@ -1,8 +1,8 @@
 """Tweak model: what can be changed on a car, and how, always computed from the car's stock values.
 
 A car on track has a heap "car object"; E is the address of its engine block inside it, found by
-signature (cmds.find_engines). All offsets below are from E and were verified on LFS 0.8D
-(NOTES.md). Applying tweaks = computing every value from stock and writing them, so applying the
+signature (cmds.find_engines). All offsets below are from E and were verified on LFS 0.8D.
+Applying tweaks = computing every value from stock and writing them, so applying the
 same tweaks twice is harmless and applying {} restores stock.
 """
 import json

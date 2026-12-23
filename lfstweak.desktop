@@ -2,7 +2,7 @@
 Type=Application
 Name=lfstweak
 Comment=Live for Speed tweak tool (starts LFS and the tweak UI)
-Exec=python3 /var/home/sleepy/Documents/Projekt/games/lfs/lfstweak/lfstweak.py start
+Exec=python3 /path/to/lfstweak/lfstweak.py start
 Icon=preferences-system
 Terminal=false
 Categories=Game;

@@ -1,12 +1,28 @@
 # lfstweak
 
-Live memory tweaker for Live for Speed 0.8D, single player, on Linux (Wine/Proton via Blacksail).
-Work in progress: see PLAN.md for status and next steps, NOTES.md for what's known about LFS memory.
+Live memory tweaker for Live for Speed 0.8D, single player, on Linux (Wine/Proton).
+Only for single player: don't go online with it. Work in progress.
+
+## Setup
+
+Needs Python 3 and `numpy` (`test_tyreshots.py` also needs Pillow, ImageMagick and `xprop`).
+
+Set `LFSTWEAK_LAUNCH` to the command that starts LFS on your system. lfstweak adds
+`/insim=29999` at the end. For example, with plain Wine or umu-launcher:
+
+    export LFSTWEAK_LAUNCH="env WINEPREFIX=$HOME/.wine wine $HOME/LFS/LFS.exe"
+    export LFSTWEAK_LAUNCH="env WINEPREFIX=$HOME/Games/lfs umu-run $HOME/LFS/LFS.exe"
+
+The default is `blacksail run Lfs LFS --`, my own prefix manager. I've only tested that one, which
+runs LFS with umu-launcher and GE-Proton.
+
+For an app menu entry, put the real path in `lfstweak.desktop` (and `env LFSTWEAK_LAUNCH="..."`
+before `python3` if you need it), then copy it to `~/.local/share/applications/`.
 
 ## Use
 
 Quit LFS first (lfstweak has to start LFS itself: Linux only lets a program edit the memory of
-processes it started). Then pick **lfstweak** in the app menu, or run:
+processes it started). Then pick **lfstweak** in the app menu (if you added it), or run:
 
     python3 lfstweak.py start
 
@@ -33,7 +49,7 @@ before/after comparisons.
 | Clutch never overheats | keeps the clutch cool (a hot clutch slips: the F9 "CT" bar) | clutch temperature held at 0 |
 | Hold tyre temperature | keeps all four tyres at the temperature you pick (calibrates on cold tyres after spawn: sit still ~5 s) | F9 shows the set temperature |
 | No tyre wear | tread never wears down | tread thickness held |
-| Garage steering limit (left panel) | raises the garage's Maximum Lock range for every car, up to 60 deg, LFS's own hard cap (LFS hard-codes 30-45 per car; lfstweak patches that one function, off restores it) | user: garage goes to 60, car steers further |
+| Garage steering limit (left panel) | raises the garage's Maximum Lock range for every car, up to 60 deg, LFS's own hard cap (LFS hard-codes 30-45 per car; lfstweak patches that one function, off restores it) | garage goes to 60, car steers further |
 | Steering lock | max steering angle, 5-90 deg, beyond the garage limit | FOX 20 -> 55 deg at the wheels (OutSim), live |
 | Cylinders / Engine layout | 1-16 cylinders, inline / flat / V: changes the engine sound | listened: 1-cyl, V6 and flat-4 all audibly different |
 | Weight | car mass the physics uses (driver excluded, as LFS shows it) | tyre loads in telemetry |

@@ -8,8 +8,10 @@ telemetry, InSim link, freezing). All commands live in cmds.py (InSim protocol i
 insim.py); both are reloaded whenever they change, so they can be developed without restarting LFS.
 
   lfstweak.py start [--no-browser]   start everything in the background and open the tweak UI
-  lfstweak.py daemon [--no-launch]   launch LFS via blacksail and serve (foreground)
+  lfstweak.py daemon [--no-launch]   launch LFS and serve (foreground)
   lfstweak.py <command> ...          send a command to the daemon (see 'help')
+
+LFSTWEAK_LAUNCH sets the command that starts LFS (see README.md).
 """
 import collections
 import ctypes
@@ -17,6 +19,7 @@ import http.server
 import importlib
 import json
 import os
+import shlex
 import socket
 import socketserver
 import subprocess
@@ -31,7 +34,7 @@ RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 SOCK = os.path.join(RUN, "lfstweak.sock")
 LOG = os.path.join(HERE, "daemon.log")
 INSIM_PORT = 29999
-LAUNCH = ["blacksail", "run", "Lfs", "LFS", "--", f"/insim={INSIM_PORT}"]
+LAUNCH = [*shlex.split(os.environ.get("LFSTWEAK_LAUNCH") or "blacksail run Lfs LFS --"), f"/insim={INSIM_PORT}"]
 EXE_NAME = "LFS.exe"
 OUTSIM_PORT = 30001
 HTTP_PORT = 8099  # tweak UI, http://127.0.0.1:8099/
@@ -271,6 +274,11 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         self._serve("GET")
 
     def do_POST(self):
+        # Browsers send Origin with every POST: refuse other websites, only the tweak page may post
+        origin = self.headers.get("Origin")
+        if origin and origin not in (f"http://127.0.0.1:{HTTP_PORT}", f"http://localhost:{HTTP_PORT}"):
+            self.send_error(403)
+            return
         self._serve("POST")
 
     def log_message(self, *a):

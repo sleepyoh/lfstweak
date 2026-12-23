@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Find every loaded car block in LFS.exe .data and print fields side by side."""
 import json
+import os
 import socket
 import struct
 import sys
 
-SOCK = "/run/user/1000/lfstweak.sock"
+SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "lfstweak.sock")
 CARS = "UF1 XFG XRG LX4 LX6 RB4 FXO XRT RAC FZ5 UFR XFR FXR XRR FZR MRT FBM FOX FO8 BF1".split()
 
 
