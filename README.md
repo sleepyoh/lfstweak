@@ -84,3 +84,7 @@ Command line (daemon running):
 
 The daemon starts LFS with InSim on port 29999. `python3 lfstweak.py insim` connects;
 `say /sp`, `say /ai`, `view PLID`, `aic`, `aii` drive LFS from scripts (see `help`).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Not affiliated with Live for Speed.
