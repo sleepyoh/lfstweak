@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c3340"/><stop offset="1" stop-color="#14181f"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#e5a52c"/></linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#bg)" stroke="#465063" stroke-width="2"/>
+  <path d="M29.4 90.0 A40 40 0 0 1 93.7 43.2" fill="none" stroke="#5aa9ee" stroke-width="10" stroke-linecap="butt"/>
+  <path d="M95.5 45.4 A40 40 0 0 1 98.6 90.0" fill="none" stroke="#e2504a" stroke-width="10" stroke-linecap="butt"/>
+  <path d="M34.1 78.0 L39.9 76.5" stroke="#aeb9c9" stroke-width="4" stroke-linecap="round"/>
+  <path d="M36.4 55.9 L41.7 58.7" stroke="#aeb9c9" stroke-width="4" stroke-linecap="round"/>
+  <path d="M52.9 41.1 L55.0 46.7" stroke="#aeb9c9" stroke-width="4" stroke-linecap="round"/>
+  <path d="M75.1 41.1 L73.0 46.7" stroke="#aeb9c9" stroke-width="4" stroke-linecap="round"/>
+  <path d="M91.6 55.9 L86.3 58.7" stroke="#aeb9c9" stroke-width="4" stroke-linecap="round"/>
+  <path d="M93.9 78.0 L88.1 76.5" stroke="#aeb9c9" stroke-width="4" stroke-linecap="round"/>
+  <path d="M68.2 72.6 L84.1 37.8 L59.8 67.4 Z" fill="url(#gold)" stroke="#14181f" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="64" cy="70" r="9" fill="url(#gold)" stroke="#14181f" stroke-width="3"/>
+</svg>

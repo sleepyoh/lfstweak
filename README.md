@@ -16,8 +16,8 @@ Set `LFSTWEAK_LAUNCH` to the command that starts LFS on your system. lfstweak ad
 The default is `blacksail run Lfs LFS --`, my own prefix manager. I've only tested that one, which
 runs LFS with umu-launcher and GE-Proton.
 
-For an app menu entry, put the real path in `lfstweak.desktop` (and `env LFSTWEAK_LAUNCH="..."`
-before `python3` if you need it), then copy it to `~/.local/share/applications/`.
+`./menu.sh` adds lfstweak to your app menu, with the `LFSTWEAK_LAUNCH` you have set at that moment.
+`./menu.sh remove` takes it away again.
 
 ## Use
 
